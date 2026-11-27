@@ -37,6 +37,24 @@ static void run_machine(pmd85session *s, uint64_t frames)
 
 static uint32_t fb[PMD85SESSION_FB_MAX_WIDTH * PMD85SESSION_FB_MAX_HEIGHT];
 
+/* Every lit pixel passes `ok`; -1 when none is lit or no frame. */
+static int lit_all(pmd85session *s, int (*ok)(uint32_t))
+{
+    uint64_t serial = 0;
+    int w = 0, h = 0, n = 0;
+    if (!pmd85session_copy_frame(s, fb, &serial, &w, &h)) return -1;
+    for (int i = 0; i < w * h; i++) {
+        if (!fb[i]) continue;
+        if (!ok(fb[i] & 0xFFFFFF)) return 0;
+        n++;
+    }
+    return n ? 1 : -1;
+}
+
+/* the green phosphor, at full or half brightness */
+static int green(uint32_t c) { return c == 0x33FF33 || c == 0x26BF26; }
+static int gray(uint32_t c)  { return (c >> 16 & 0xFF) == (c >> 8 & 0xFF) && (c >> 8 & 0xFF) == (c & 0xFF); }
+
 static int lit_now(pmd85session *s)
 {
     uint64_t serial = 0;
@@ -106,6 +124,19 @@ int main(void)
     lit = lit_now(s);
     CHECK(lit > 30 && lit < 1500, "85-3 monitor screen (%d lit)", lit);
 
+    /* the monitor filters the signal, live: the B&W picture on green, a
+     * colour one on B&W as grays */
+    pmd85session_set_monitor(s, PMD85SESSION_MONITOR_GREEN);
+    run_machine(s, 3);
+    CHECK(lit_all(s, green) == 1, "B&W on a green monitor: not all phosphor green");
+    pmd85session_set_video_signal(s, PMD85SESSION_SIGNAL_RGBM);
+    pmd85session_set_monitor(s, PMD85SESSION_MONITOR_BW);
+    run_machine(s, 3);
+    CHECK(lit_all(s, gray) == 1, "RGBM on a B&W monitor: not all gray");
+    pmd85session_set_video_signal(s, PMD85SESSION_SIGNAL_BW);
+    CHECK(pmd85session_video_signal(s) == PMD85SESSION_SIGNAL_BW &&
+          pmd85session_monitor(s) == PMD85SESSION_MONITOR_BW, "signal/monitor not kept");
+
     /* a module file of the user's: a plain .rmm goes into the ROM pack (no
      * MegaModule), a .mrm into a MegaModule; a bad one changes nothing */
     {
@@ -159,6 +190,32 @@ int main(void)
     CHECK(strstr(pmd85session_module_file(s), "loader-copy.mrm") != NULL,
           "module file did not persist (%s)", pmd85session_module_file(s));
     pmd85session_free(s);
+
+    /* an earlier version's settings carried over: the green monitor, and
+     * the beeper / MIF 85 levels FujiBlast was tuned to as the balanced 100 */
+    {
+        char ini[1200];
+        FILE *f;
+        snprintf(cfg, sizeof cfg, "%s/config-old", dir);
+        snprintf(ini, sizeof ini, "%s/settings.ini", cfg);
+        paths.config_dir = cfg;
+        pmd85session_free(pmd85session_new(&paths));    /* makes the folder */
+        f = fopen(ini, "w");
+        CHECK(f != NULL, "cannot write %s", ini);
+        if (f) {
+            fputs("colors=1\nbeeper_volume=50\nmif85_volume=200\n", f);
+            fclose(f);
+        }
+        s = pmd85session_new(&paths);
+        pmd85session_default_opts(s, &opts);
+        CHECK(opts.video_signal == PMD85SESSION_SIGNAL_BW &&
+              opts.monitor == PMD85SESSION_MONITOR_GREEN,
+              "colors=1 became signal %d, monitor %d", opts.video_signal, opts.monitor);
+        CHECK(pmd85session_beeper_level(s) == 100 && pmd85session_mif85_level(s) == 100,
+              "levels %d / %d, want 100 / 100", pmd85session_beeper_level(s),
+              pmd85session_mif85_level(s));
+        pmd85session_free(s);
+    }
 
     test_rmtree(dir);
     if (failures) {

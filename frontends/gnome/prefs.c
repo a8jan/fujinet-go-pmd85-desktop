@@ -1,16 +1,16 @@
 /*
- * Preferences dialog: machine, display and FujiNet options. Values persist
- * through the shared settings store, so every frontend sees the same
- * configuration.
+ * Preferences dialog: the machine, video, audio, input and FujiNet pages.
+ * Values persist through the shared settings store, so every frontend sees
+ * the same configuration.
  *
  * Three kinds of option, by when they take effect:
  *
- *   display    how the widget paints (aspect, scaling) -- at once;
+ *   at once    how the widget paints (aspect, scaling), the colours and the
+ *              monitor, the sound on/off and its levels;
  *   machine    model, ROM module, peripherals -- the machine is rebuilt and
  *              cold-started at once (FujiNet stays up, the link reconnects);
- *              the colour profile applies without a restart;
- *   session    the FujiNet and audio choices decide what the session starts,
- *              so they apply when the dialog closes, by restarting it.
+ *   session    the FujiNet choices decide what the session starts, so they
+ *              apply when the dialog closes, by restarting it.
  *
  * Shape from fujinet-go-coco-desktop's prefs.c.
  *
@@ -41,6 +41,8 @@ typedef struct {
     unsigned pad_gen;
     guint pad_timer;
     gboolean pad_filling;    /* rows being (re)built: their combos are not the user's */
+    GtkRange *beeper_level, *mif85_level;
+    GtkWidget *mif85_level_row;  /* only while the MIF 85 is fitted */
 } PrefsState;
 
 /* ---- row helpers ----------------------------------------------------------- */
@@ -190,12 +192,78 @@ static void module_file_clicked(GtkButton *button, gpointer ud)
     choose_module_file(ud);
 }
 
-static void color_changed(GObject *row, GParamSpec *p, gpointer ud)
+static void signal_changed(GObject *row, GParamSpec *p, gpointer ud)
 {
     PrefsState *st = ud;
     (void)p;
-    pmd85session_set_color_profile(st->session, selected(row));
+    pmd85session_set_video_signal(st->session, selected(row));
     pmd85_window_sync_menu(st->window);
+}
+
+static void monitor_changed(GObject *row, GParamSpec *p, gpointer ud)
+{
+    PrefsState *st = ud;
+    (void)p;
+    pmd85session_set_monitor(st->session, selected(row));
+    pmd85_window_sync_menu(st->window);
+}
+
+/* The sound output: opened or closed at once. */
+static void audio_switch_changed(GObject *row, GParamSpec *p, gpointer ud)
+{
+    PrefsState *st = ud;
+    (void)p;
+    if (pmd85session_set_audio_enabled(st->session, active(row)) != 0)
+        g_warning("sound: %s", pmd85session_last_error(st->session));
+}
+
+static void level_changed(GtkRange *range, gpointer ud)
+{
+    PrefsState *st = ud;
+    (void)range;
+    pmd85session_set_audio_levels(st->session,
+                                  (int)gtk_range_get_value(st->beeper_level),
+                                  (int)gtk_range_get_value(st->mif85_level));
+}
+
+static char *level_text(GtkScale *scale, double value, gpointer ud)
+{
+    (void)scale;
+    (void)ud;
+    return g_strdup_printf("%d %%", (int)value);
+}
+
+/* A level, 0 to 200 %, 100 marked (where the beeper and the MIF 85 sound
+ * about as loud), in a row of its own. */
+static GtkWidget *level_row(PrefsState *st, const char *title, const char *subtitle,
+                            int value, GtkRange **out)
+{
+    GtkWidget *row = adw_action_row_new();
+    GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0,
+                                                PMD85SESSION_LEVEL_MAX, 5);
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
+    if (subtitle)
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(row), subtitle);
+    gtk_range_set_value(GTK_RANGE(scale), value);
+    gtk_scale_add_mark(GTK_SCALE(scale), 100, GTK_POS_BOTTOM, NULL);
+    gtk_scale_set_draw_value(GTK_SCALE(scale), TRUE);
+    gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
+    gtk_scale_set_format_value_func(GTK_SCALE(scale), level_text, NULL, NULL);
+    gtk_widget_set_size_request(scale, 220, -1);
+    gtk_widget_set_valign(scale, GTK_ALIGN_CENTER);
+    adw_action_row_add_suffix(ADW_ACTION_ROW(row), scale);
+    *out = GTK_RANGE(scale);
+    g_signal_connect(scale, "value-changed", G_CALLBACK(level_changed), st);
+    return row;
+}
+
+/* The MIF 85 fitted or not (the machine rebuilt); its level row follows. */
+static void mif85_changed(GObject *row, GParamSpec *p, gpointer ud)
+{
+    PrefsState *st = ud;
+    (void)p;
+    pmd85session_set_peripheral(st->session, "mif85", active(row));
+    gtk_widget_set_sensitive(st->mif85_level_row, active(row));
 }
 
 static void aspect_changed(GObject *row, GParamSpec *p, gpointer ud)
@@ -289,7 +357,6 @@ static AdwPreferencesPage *machine_page(PrefsState *st)
     AdwPreferencesPage *page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
     AdwPreferencesGroup *machine = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     AdwPreferencesGroup *periph = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    AdwPreferencesGroup *keyb = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
 
     adw_preferences_page_set_title(page, "Machine");
     adw_preferences_page_set_icon_name(page, "computer-symbolic");
@@ -330,27 +397,26 @@ static AdwPreferencesPage *machine_page(PrefsState *st)
     adw_preferences_page_add(page, machine);
 
     adw_preferences_group_set_title(periph, "Peripherals");
-    adw_preferences_group_add(periph, switch_row("MIF 85 music interface",
-        "SAA1099 sound on ports ECh-EFh", pmd85session_get_int(s, "mif85", 0),
-        "mif85", G_CALLBACK(peripheral_changed), st));
     adw_preferences_group_add(periph, switch_row("PMD 32 disk drive",
         "On the GPIO port (takes joystick port A)",
         pmd85session_get_int(s, "pmd32", 0), "pmd32",
         G_CALLBACK(peripheral_changed), st));
+    adw_preferences_group_add(periph, switch_row("Tape flash load",
+        "A program's body goes into memory at once; off loads in real "
+        "time at 1200 Bd", pmd85session_get_int(s, "tape_flash", 1),
+        "tape_flash", G_CALLBACK(tape_changed), st));
+    adw_preferences_group_add(periph, switch_row("Tape sound",
+        "Hear the tape while it plays", pmd85session_get_int(s, "tape_sound", 0),
+        "tape_sound", G_CALLBACK(tape_changed), st));
     adw_preferences_page_add(page, periph);
+    return page;
+}
 
-    {
-        AdwPreferencesGroup *tape = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-        adw_preferences_group_set_title(tape, "Tape");
-        adw_preferences_group_add(tape, switch_row("Flash load",
-            "A program's body goes into memory at once; off loads in real "
-            "time at 1200 Bd", pmd85session_get_int(s, "tape_flash", 1),
-            "tape_flash", G_CALLBACK(tape_changed), st));
-        adw_preferences_group_add(tape, switch_row("Tape sound",
-            "Hear the tape while it plays", pmd85session_get_int(s, "tape_sound", 0),
-            "tape_sound", G_CALLBACK(tape_changed), st));
-        adw_preferences_page_add(page, tape);
-    }
+/* The keyboard, the first group of the Input page. */
+static AdwPreferencesGroup *keyboard_group(PrefsState *st)
+{
+    pmd85session *s = st->session;
+    AdwPreferencesGroup *keyb = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
 
     adw_preferences_group_set_title(keyb, "Keyboard");
     adw_preferences_group_set_description(keyb,
@@ -365,23 +431,27 @@ static AdwPreferencesPage *machine_page(PrefsState *st)
         "Type digits and operators from the keypad",
         pmd85session_get_int(s, "numpad", 1), "numpad",
         G_CALLBACK(keyboard_changed), st));
-    adw_preferences_page_add(page, keyb);
-    return page;
+    return keyb;
 }
 
-static AdwPreferencesPage *display_page(PrefsState *st)
+static AdwPreferencesPage *video_page(PrefsState *st)
 {
     pmd85session *s = st->session;
     AdwPreferencesPage *page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
     AdwPreferencesGroup *g = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
 
-    adw_preferences_page_set_title(page, "Display");
+    adw_preferences_page_set_title(page, "Video");
+    adw_preferences_page_set_name(page, "video");
     adw_preferences_page_set_icon_name(page, "video-display-symbolic");
     adw_preferences_group_add(g, combo_row("Colors",
-        "Black & White is the TV picture (white, half bright, blinking), Green the "
-        "same on a green monitor; RGBM and ColorACE are the color modifications "
-        "(Alt+C)", pmd85session_color_name,
-        pmd85session_color_profile(s), G_CALLBACK(color_changed), st));
+        "What the computer puts out: the stock black-and-white picture (full and "
+        "half bright, blinking), or the RGBM or ColorACE color modification (Alt+C)",
+        pmd85session_signal_name, pmd85session_video_signal(s),
+        G_CALLBACK(signal_changed), st));
+    adw_preferences_group_add(g, combo_row("Monitor",
+        "What it is shown on: a black-and-white or green monitor shows colors "
+        "as brightness", pmd85session_monitor_name, pmd85session_monitor(s),
+        G_CALLBACK(monitor_changed), st));
     adw_preferences_group_add(g, combo_row("Aspect", NULL, aspect_name,
         pmd85session_get_int(s, "aspect_mode", PMD85_ASPECT_TV_4_3),
         G_CALLBACK(aspect_changed), st));
@@ -399,7 +469,6 @@ static AdwPreferencesPage *fujinet_page(PrefsState *st)
     pmd85session *s = st->session;
     AdwPreferencesPage *page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
     AdwPreferencesGroup *g = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    AdwPreferencesGroup *a = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     GtkWidget *addr;
     g_autofree char *desc = NULL;
 
@@ -429,12 +498,41 @@ static AdwPreferencesPage *fujinet_page(PrefsState *st)
     st->addr_row = addr;
     adw_preferences_group_add(g, addr);
     adw_preferences_page_add(page, g);
+    return page;
+}
 
-    adw_preferences_group_set_title(a, "Sound");
-    adw_preferences_group_add(a, switch_row("Sound", NULL,
-        pmd85session_get_int(s, "enable_audio", 1), "enable_audio",
-        G_CALLBACK(session_switch_changed), st));
-    adw_preferences_page_add(page, a);
+static AdwPreferencesPage *audio_page(PrefsState *st)
+{
+    pmd85session *s = st->session;
+    AdwPreferencesPage *page = ADW_PREFERENCES_PAGE(adw_preferences_page_new());
+    AdwPreferencesGroup *g = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    AdwPreferencesGroup *mif = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    const int mif_on = pmd85session_get_int(s, "mif85", 0) != 0;
+
+    adw_preferences_page_set_title(page, "Audio");
+    adw_preferences_page_set_name(page, "audio");
+    adw_preferences_page_set_icon_name(page, "audio-speakers-symbolic");
+
+    adw_preferences_group_set_title(g, "Sound");
+    adw_preferences_group_set_description(g,
+        "The levels are balanced: at 100 % the beeper and the MIF 85 sound about "
+        "as loud.");
+    adw_preferences_group_add(g, switch_row("Sound", "All of the PMD's sound, and FujiNet's",
+        pmd85session_audio_enabled(s), "enable_audio",
+        G_CALLBACK(audio_switch_changed), st));
+    adw_preferences_group_add(g, level_row(st, "Beeper volume", "The speaker, and the tape",
+        pmd85session_beeper_level(s), &st->beeper_level));
+    adw_preferences_page_add(page, g);
+
+    adw_preferences_group_set_title(mif, "MIF 85");
+    adw_preferences_group_add(mif, switch_row("MIF 85 music interface",
+        "SAA1099 sound on ports ECh-EFh (the machine restarts)", mif_on,
+        "mif85", G_CALLBACK(mif85_changed), st));
+    st->mif85_level_row = level_row(st, "MIF 85 volume", NULL,
+                                    pmd85session_mif85_level(s), &st->mif85_level);
+    gtk_widget_set_sensitive(st->mif85_level_row, mif_on);
+    adw_preferences_group_add(mif, st->mif85_level_row);
+    adw_preferences_page_add(page, mif);
     return page;
 }
 
@@ -542,6 +640,7 @@ static AdwPreferencesPage *input_page(PrefsState *st)
     adw_preferences_page_set_title(page, "Input");
     adw_preferences_page_set_name(page, "input");
     adw_preferences_page_set_icon_name(page, "input-gaming-symbolic");
+    adw_preferences_page_add(page, keyboard_group(st));
 
     st->pads = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     adw_preferences_group_set_title(st->pads, "Gamepads");
@@ -592,7 +691,8 @@ void pmd85_prefs_show(Pmd85Window *parent, pmd85session *session)
     st->window = parent;
     st->session = session;
     adw_preferences_dialog_add(dlg, machine_page(st));
-    adw_preferences_dialog_add(dlg, display_page(st));
+    adw_preferences_dialog_add(dlg, video_page(st));
+    adw_preferences_dialog_add(dlg, audio_page(st));
     adw_preferences_dialog_add(dlg, input_page(st));
     adw_preferences_dialog_add(dlg, fujinet_page(st));
     g_signal_connect(dlg, "closed", G_CALLBACK(prefs_closed), st);

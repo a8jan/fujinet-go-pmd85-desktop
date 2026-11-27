@@ -64,8 +64,11 @@ static const char *const k_models[] = {
     "PMD 85-1", "PMD 85-2", "PMD 85-2A", "PMD 85-3",
     "Mato", "Didaktik Alfa", "Didaktik Alfa 2", "Consul 2717", NULL
 };
-static const char *const k_colors[] = {
-    "Black & White", "Green", "RGBM", "ColorACE", NULL
+static const char *const k_signals[] = {
+    "Black & White", "RGBM", "ColorACE", NULL
+};
+static const char *const k_monitors[] = {
+    "Black & White", "Green", "Color", NULL
 };
 static const char *const k_modules[] = {
     "FujiNet", "BASIC-G", "None", "Module file", NULL
@@ -107,7 +110,8 @@ static int clamp_opt(int v, const char *const *tab, int def)
 }
 
 const char *pmd85session_model_name(int idx)  { return table_at(k_models, idx); }
-const char *pmd85session_color_name(int idx)  { return table_at(k_colors, idx); }
+const char *pmd85session_signal_name(int idx)  { return table_at(k_signals, idx); }
+const char *pmd85session_monitor_name(int idx) { return table_at(k_monitors, idx); }
 const char *pmd85session_module_name(int idx) { return table_at(k_modules, idx); }
 
 int pmd85session_module_supported(int model, int module)
@@ -178,6 +182,7 @@ static int module_is_mega(const char *path)
 /* Everything the host needs to build the machine, from the session's state
  * and its settings. */
 static void apply_tape_options(pmd85session *s);
+static void migrate_settings(pmd85session *s);
 
 static void build_config(pmd85session *s, pmd85host_config *c)
 {
@@ -188,7 +193,8 @@ static void build_config(pmd85session *s, pmd85host_config *c)
 
     pmd85host_config_defaults(c);
     c->model = model;
-    c->color_profile = s->cur_color;
+    c->signal = s->cur_signal;
+    c->video_monitor = s->cur_monitor;
 
     /* A replacement monitor (e.g. monit2E, monit1cs) by setting. */
     {
@@ -219,14 +225,8 @@ static void build_config(pmd85session *s, pmd85host_config *c)
     c->volume = pmd85session_get_int(s, "volume", 96);
     if (c->volume < 0) c->volume = 0;
     if (c->volume > 127) c->volume = 127;
-    /* the beeper's and the MIF 85's levels, percent of volume (no GUI yet;
-     * settings.ini: beeper_volume=50, mif85_volume=200) */
-    c->beeper_gain = pmd85session_get_int(s, "beeper_volume", 100);
-    if (c->beeper_gain < 0) c->beeper_gain = 0;
-    if (c->beeper_gain > 400) c->beeper_gain = 400;
-    c->mif85_gain = pmd85session_get_int(s, "mif85_volume", 100);
-    if (c->mif85_gain < 0) c->mif85_gain = 0;
-    if (c->mif85_gain > 400) c->mif85_gain = 400;
+    c->beeper_level = pmd85session_beeper_level(s);
+    c->mif85_level = pmd85session_mif85_level(s);
 
     if (!pmd85session_module_supported(model, module))
         module = PMD85SESSION_MODULE_NONE;
@@ -453,6 +453,7 @@ pmd85session *pmd85session_new(const pmd85session_paths *paths)
     pmd85_cond_init_monotonic(&s->start_cv);
 
     settings_init(s);
+    migrate_settings(s);
 
     /* Publish the persisted selection at once, so the frontends' menus show
      * what the user has selected even before (or without) a start. */
@@ -460,12 +461,50 @@ pmd85session *pmd85session_new(const pmd85session_paths *paths)
         pmd85session_start_opts opts;
         pmd85session_default_opts(s, &opts);
         s->cur_model = opts.model;
-        s->cur_color = opts.color_profile;
+        s->cur_signal = opts.video_signal;
+        s->cur_monitor = opts.monitor;
         s->cur_module = opts.module;
     }
     snprintf(s->becker_host, sizeof(s->becker_host), "127.0.0.1");
     s->becker_port = PMD85SESSION_BECKER_PORT;
     return s;
+}
+
+/* Settings of earlier versions, carried over once into the keys that
+ * replaced them (the old keys stay, no longer read). */
+static void migrate_settings(pmd85session *s)
+{
+    if (pmd85session_get_int(s, "video_signal", -1) < 0) {
+        /* "colors": B&W, Green, RGBM, ColorACE; before it "color_profile":
+         * Mono, Standard, Colour, ColorACE */
+        static const int sig[] = { PMD85SESSION_SIGNAL_BW, PMD85SESSION_SIGNAL_BW,
+                                   PMD85SESSION_SIGNAL_RGBM, PMD85SESSION_SIGNAL_COLORACE };
+        static const int mon[] = { PMD85SESSION_MONITOR_BW, PMD85SESSION_MONITOR_GREEN,
+                                   PMD85SESSION_MONITOR_COLOR, PMD85SESSION_MONITOR_COLOR };
+        int c = pmd85session_get_int(s, "colors", -1);
+        if (c < 0) {
+            int old = pmd85session_get_int(s, "color_profile", -1);
+            c = old == 2 ? 2 : old == 3 ? 3 : old >= 0 ? 0 : -1;
+        }
+        if (c >= 0 && c < 4) {
+            pmd85session_set_int(s, "video_signal", sig[c]);
+            pmd85session_set_int(s, "monitor", mon[c]);
+        }
+    }
+    /* "beeper_volume" / "mif85_volume": percent of the plain volume/128;
+     * the levels' 100 is the beeper's 50 and the MIF 85's 200 */
+    if (pmd85session_get_int(s, "beeper_level", -1) < 0) {
+        int v = pmd85session_get_int(s, "beeper_volume", -1);
+        if (v >= 0)
+            pmd85session_set_int(s, "beeper_level", v * 2 > PMD85SESSION_LEVEL_MAX
+                                                    ? PMD85SESSION_LEVEL_MAX : v * 2);
+    }
+    if (pmd85session_get_int(s, "mif85_level", -1) < 0) {
+        int v = pmd85session_get_int(s, "mif85_volume", -1);
+        if (v >= 0)
+            pmd85session_set_int(s, "mif85_level", v / 2 > PMD85SESSION_LEVEL_MAX
+                                                   ? PMD85SESSION_LEVEL_MAX : v / 2);
+    }
 }
 
 void pmd85session_free(pmd85session *s)
@@ -493,17 +532,11 @@ void pmd85session_default_opts(pmd85session *s, pmd85session_start_opts *opts)
     memset(opts, 0, sizeof(*opts));
     opts->model = clamp_opt(pmd85session_get_int(s, "model", PMD85SESSION_MODEL_2A),
                             k_models, PMD85SESSION_MODEL_2A);
-    {
-        /* "colors"; before it "color_profile": Mono, Standard, Colour, ColorACE */
-        static const int old_map[] = { PMD85SESSION_COLOR_BW, PMD85SESSION_COLOR_BW,
-                                       PMD85SESSION_COLOR_RGBM, PMD85SESSION_COLOR_COLORACE };
-        int c = pmd85session_get_int(s, "colors", -1);
-        if (c < 0) {
-            int old = pmd85session_get_int(s, "color_profile", -1);
-            c = (old >= 0 && old < 4) ? old_map[old] : PMD85SESSION_COLOR_BW;
-        }
-        opts->color_profile = clamp_opt(c, k_colors, PMD85SESSION_COLOR_BW);
-    }
+    opts->video_signal = clamp_opt(pmd85session_get_int(s, "video_signal",
+                                                        PMD85SESSION_SIGNAL_BW),
+                                   k_signals, PMD85SESSION_SIGNAL_BW);
+    opts->monitor = clamp_opt(pmd85session_get_int(s, "monitor", PMD85SESSION_MONITOR_BW),
+                              k_monitors, PMD85SESSION_MONITOR_BW);
     opts->module = clamp_opt(pmd85session_get_int(s, "module",
                                                   PMD85SESSION_MODULE_FUJINET),
                              k_modules, PMD85SESSION_MODULE_FUJINET);
@@ -530,7 +563,8 @@ int pmd85session_start(pmd85session *s, const pmd85session_start_opts *opts)
 
     s->opts = *opts;
     s->cur_model = clamp_opt(opts->model, k_models, PMD85SESSION_MODEL_2A);
-    s->cur_color = clamp_opt(opts->color_profile, k_colors, PMD85SESSION_COLOR_BW);
+    s->cur_signal = clamp_opt(opts->video_signal, k_signals, PMD85SESSION_SIGNAL_BW);
+    s->cur_monitor = clamp_opt(opts->monitor, k_monitors, PMD85SESSION_MONITOR_BW);
     s->cur_module = clamp_opt(opts->module, k_modules, PMD85SESSION_MODULE_FUJINET);
     s->last_error[0] = '\0';
 
@@ -717,17 +751,25 @@ void pmd85session_set_model(pmd85session *s, int model)
     reconfigure(s);
 }
 
-void pmd85session_set_color_profile(pmd85session *s, int profile)
+/* The signal and the monitor are only how frames are rendered, but the host
+ * keeps them in the machine's config; a rebuild would reboot the machine, so
+ * the host is told through the same path with the machine kept. */
+void pmd85session_set_video_signal(pmd85session *s, int signal)
 {
     if (!s) return;
-    profile = clamp_opt(profile, k_colors, PMD85SESSION_COLOR_BW);
-    s->cur_color = profile;
-    pmd85session_set_int(s, "colors", profile);
-    /* The colour profile is only how frames are rendered, but the host keeps
-     * it in the machine's config; a rebuild would reboot the machine, so the
-     * host is told through the same path with the machine kept. */
+    s->cur_signal = clamp_opt(signal, k_signals, PMD85SESSION_SIGNAL_BW);
+    pmd85session_set_int(s, "video_signal", s->cur_signal);
     if (s->running)
-        pmd85host_set_color_profile(profile);
+        pmd85host_set_video(s->cur_signal, s->cur_monitor);
+}
+
+void pmd85session_set_monitor(pmd85session *s, int monitor)
+{
+    if (!s) return;
+    s->cur_monitor = clamp_opt(monitor, k_monitors, PMD85SESSION_MONITOR_BW);
+    pmd85session_set_int(s, "monitor", s->cur_monitor);
+    if (s->running)
+        pmd85host_set_video(s->cur_signal, s->cur_monitor);
 }
 
 void pmd85session_set_module(pmd85session *s, int module)
@@ -790,7 +832,8 @@ void pmd85session_set_peripheral(pmd85session *s, const char *key, int on)
 }
 
 int pmd85session_model(const pmd85session *s)         { return s ? s->cur_model : 0; }
-int pmd85session_color_profile(const pmd85session *s) { return s ? s->cur_color : 0; }
+int pmd85session_video_signal(const pmd85session *s)  { return s ? s->cur_signal : 0; }
+int pmd85session_monitor(const pmd85session *s)       { return s ? s->cur_monitor : 0; }
 int pmd85session_module(const pmd85session *s)        { return s ? s->cur_module : 0; }
 
 void pmd85session_reset(pmd85session *s)
@@ -1034,6 +1077,50 @@ int pmd85session_render_audio(pmd85session *s, int16_t *out, int nsamples)
 void pmd85session_set_mute(pmd85session *s, int mute)
 {
     if (s) s->audio_mute = mute ? 1 : 0;
+}
+
+int pmd85session_set_audio_enabled(pmd85session *s, int on)
+{
+    int rc = 0;
+    if (!s) return -1;
+    on = on ? 1 : 0;
+    pmd85session_set_int(s, "enable_audio", on);
+    pthread_mutex_lock(&s->lifecycle_mtx);
+    s->opts.enable_audio = on;
+    if (s->running) {
+        if (on) {
+            pmd85host_clear_audio();    /* not what piled up while it was off */
+            rc = audio_start(s);
+        } else {
+            audio_stop(s);
+        }
+    }
+    pthread_mutex_unlock(&s->lifecycle_mtx);
+    return rc;
+}
+
+int pmd85session_audio_enabled(pmd85session *s)
+{
+    return s ? pmd85session_get_int(s, "enable_audio", 1) != 0 : 0;
+}
+
+static int level_get(pmd85session *s, const char *key)
+{
+    int v = pmd85session_get_int(s, key, 100);
+    return v < 0 ? 0 : v > PMD85SESSION_LEVEL_MAX ? PMD85SESSION_LEVEL_MAX : v;
+}
+
+int pmd85session_beeper_level(pmd85session *s) { return s ? level_get(s, "beeper_level") : 100; }
+int pmd85session_mif85_level(pmd85session *s)  { return s ? level_get(s, "mif85_level") : 100; }
+
+void pmd85session_set_audio_levels(pmd85session *s, int beeper, int mif85)
+{
+    if (!s) return;
+    pmd85session_set_int(s, "beeper_level", beeper);
+    pmd85session_set_int(s, "mif85_level", mif85);
+    if (s->running)
+        pmd85host_set_audio_levels(pmd85session_beeper_level(s),
+                                   pmd85session_mif85_level(s));
 }
 
 /****************************************************************************/

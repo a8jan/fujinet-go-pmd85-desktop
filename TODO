@@ -190,6 +190,13 @@ Next
   whose TCP socket is open crashes in ~NetworkProtocol (SIGSEGV, the
   fujinet-svc thread; seen quitting with FujiBlast connected). The app's
   quit and FujiNet restart can hit it too.
+- (done) Preferences regrouped (GNOME, macOS): Machine (Peripherals: PMD 32
+  and the tape), Video, Audio, Input (Keyboard first), FujiNet. The colours
+  split: Colors (the signal: B&W, RGBM, ColorACE; Alt+C) and Monitor (B&W,
+  green, colour; luma for the first two), settings video_signal / monitor
+  (from colors). Audio: Sound on/off live (no session restart), beeper and
+  MIF 85 levels 0-200 %, live, balanced at 100 (the old beeper 50 / MIF 200;
+  settings beeper_level / mif85_level, from beeper_volume / mif85_volume).
 - Then KDE and Windows.
 - CI: linux.yml (Arch container: GTK 4.16) and macos.yml (hosted macos-15,
   arm64; static SDL3 and OpenSSL, ad-hoc signed .app zip as an artifact).

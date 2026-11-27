@@ -259,7 +259,8 @@ int pmd85host_mega_size(void) { return g_mega_size.load(std::memory_order_relaxe
 /* ---- pending commands (UI -> emulator thread) ------------------------------ */
 
 static std::mutex g_cmd_mtx;
-static std::atomic<int> g_cmd_color{-1};
+static std::atomic<int> g_cmd_video{-1};    /* signal << 8 | monitor */
+static std::atomic<int> g_cmd_levels{-1};   /* beeper << 16 | mif85 */
 static bool g_cmd_reset;
 static bool g_cmd_reconfig;
 static pmd85host_config g_cmd_config;
@@ -270,10 +271,18 @@ void pmd85host_core_reset(void)
     g_cmd_reset = true;
 }
 
-void pmd85host_set_color_profile(int profile)
+void pmd85host_set_video(int signal, int monitor)
 {
-    if (profile >= 0 && profile < PMD85_COLOR_COUNT)
-        g_cmd_color.store(profile);
+    if (signal >= 0 && signal < PMD85_SIGNAL_COUNT &&
+        monitor >= 0 && monitor < PMD85_MONITOR_COUNT)
+        g_cmd_video.store(signal << 8 | monitor);
+}
+
+static int clamp_level(int v) { return v < 0 ? 0 : v > 400 ? 400 : v; }
+
+void pmd85host_set_audio_levels(int beeper, int mif85)
+{
+    g_cmd_levels.store(clamp_level(beeper) << 16 | clamp_level(mif85));
 }
 
 void pmd85host_core_reconfigure(const pmd85host_config *cfg)
@@ -293,15 +302,16 @@ void pmd85host_config_defaults(pmd85host_config *c)
     c->rom_module = PMD85_ROMMOD_NONE;
     c->becker_port = 65505;
     snprintf(c->becker_host, sizeof c->becker_host, "127.0.0.1");
-    c->color_profile = PMD85_COLOR_BW;
+    c->signal = PMD85_SIGNAL_BW;
+    c->video_monitor = PMD85_MONITOR_BW;
     /* upstream's default "rgb" palette for CP_COLOR */
     c->attr[0] = LIME;
     c->attr[1] = RED;
     c->attr[2] = BLUE;
     c->attr[3] = FUCHSIA;
     c->volume = 96;
-    c->beeper_gain = 100;
-    c->mif85_gain = 100;
+    c->beeper_level = 100;
+    c->mif85_level = 100;
     c->exchange_zy = 1;
     c->numpad = 1;
     c->mato_ctrl = 1;
@@ -330,9 +340,19 @@ void pmd85host_set_instr_hook(Pmd85InstrHook hook, void *ctx)
 class PmdMixer
 {
 public:
-    PmdMixer(int volume, int beeperGain, int mifGain)
-        : beepGain(beeperGain), saaGain(mifGain), mif85(false)
-    { SetVolume(volume); Clear(); }
+    PmdMixer(int volume, int beeperLevel, int mifLevel)
+        : mif85(false)
+    { SetVolume(volume); SetLevels(beeperLevel, mifLevel); Clear(); }
+
+    /* Percent, balanced: at 100 both sound about as loud. Against the plain
+     * volume/128 the beeper is at half and the MIF 85 at double (what
+     * FujiBlast was tuned to: the beeper's square wave is full swing, the
+     * SAA1099's channels a fraction of its range each). */
+    void SetLevels(int beeperLevel, int mifLevel)
+    {
+        beepLevel = beeperLevel;
+        saaLevel = mifLevel;
+    }
 
     void SetVolume(int vol)
     {
@@ -392,19 +412,21 @@ public:
 
         for (int i = 0; i < SAMPS_PER_CPU_FRAME; i++) {
             /* SDL_MixAudioFormat scales by volume/128 */
-            int beep = (ch[0].buf[i] + ch[1].buf[i]) * totalVolume * beepGain / 12800;
+            /* x volume/128, x level/100, at half (SetLevels) */
+            int beep = (ch[0].buf[i] + ch[1].buf[i]) * totalVolume * beepLevel / 25600;
             int l = beep, r = beep;
             if (haveSaa) {
                 /* The SAA1099's output only rises from 0 (0x80 here); the
                  * MIF 85's jack is AC-coupled, so its DC goes, as a ~7 Hz
                  * high-pass (Q8 sample, pole 0.999), which also gives a
-                 * raised mif85_gain the headroom on both sides. */
+                 * raised mif85_level the headroom on both sides. */
                 int s[2];
                 for (int k = 0; k < 2; k++) {
                     int x = ((int)saa[i * 2 + k] - 128) << 8;
                     saaOut[k] = x - saaIn[k] + (int)((long long)saaOut[k] * 1023 / 1024);
                     saaIn[k] = x;
-                    s[k] = (int)((long long)saaOut[k] * totalVolume * saaGain / (12800LL << 8));
+                    /* x volume/128, x level/100, at double (SetLevels) */
+                    s[k] = (int)((long long)saaOut[k] * totalVolume * saaLevel / (6400LL << 8));
                 }
                 l += s[0];
                 r += s[1];
@@ -438,7 +460,7 @@ private:
 
     Channel ch[AUDIO_BEEP_CHANNELS];
     int totalVolume, channelVolume, channelFadeout;
-    int beepGain, saaGain;      /* percent */
+    int beepLevel, saaLevel;    /* percent, balanced (SetLevels) */
     int saaIn[2], saaOut[2];    /* the DC blocker, Q8 */
     bool mif85;
 };
@@ -484,15 +506,15 @@ private:
 /* The machine                                                              */
 /* ======================================================================== */
 
-static const DWORD k_palette[18] = {
+static const DWORD k_palette[17] = {
     /* ScreenPMD85::InitPalette, as XRGB8888 */
     0x000000, 0xA00000, 0x00A000, 0xA0A000, 0x0000A0, 0xA000A0, 0x00A0A0, 0xA0A0A0,
     0xBFBFBF, 0xFF5050, 0x50FF50, 0xFFFF50, 0x5050FF, 0xFF50FF, 0x50FFFF, 0xFFFFFF,
-    /* ours: a green monitor's phosphor, full and half bright (the ratio of
-     * WHITE to SILVER above) */
-    0x33FF33, 0x26BF26,
+    /* ours: a green monitor's phosphor at full brightness (on_monitor
+     * scales it by luma: SILVER gives 0x26BF26) */
+    0x33FF33,
 };
-enum { PHOSPHOR = 16, PHOSPHOR_HALF };
+enum { PHOSPHOR = 16 };
 
 class PmdMachine
 {
@@ -503,7 +525,12 @@ public:
     bool ok() const { return built; }
     void RunFrame();
     void TapeTraps(WORD pc);
-    void SetColorProfile(int profile) { cfg.color_profile = profile; SetColors(); }
+    void SetVideo(int signal, int monitor)
+    {
+        cfg.signal = signal;
+        cfg.video_monitor = monitor;
+        SetColors();
+    }
     void Reset() { cpu->DoReset(); }
 
     /* the keyboard state the SystemPIO scan reads (SDL_NUM_SCANCODES wide) */
@@ -535,7 +562,7 @@ public:
 
 private:
     bool built;
-    BYTE pAttr[8];
+    uint32_t pal[8];      /* attribute -> XRGB, through the monitor */
     bool blinkingEnabled;
 
     bool Build();
@@ -552,13 +579,13 @@ PmdMachine::PmdMachine(const pmd85host_config &c)
     : cfg(c), model((TComputerModel)c.model), cpu(nullptr), memory(nullptr),
       systemPIO(nullptr), ifTimer(nullptr), ifTape(nullptr), ifGpio(nullptr),
       mif85(nullptr), mouse(nullptr), saa(nullptr), pmd32(nullptr), romModule(nullptr), megaModule(nullptr),
-      becker(nullptr), joystick(nullptr), mixer(c.volume, c.beeper_gain, c.mif85_gain), width384(false),
+      becker(nullptr), joystick(nullptr), mixer(c.volume, c.beeper_level, c.mif85_level), width384(false),
       blinkState(false), blinkFrames(0), frames(0), built(false),
       blinkingEnabled(false)
 {
     memset(keyBuffer, 0, sizeof keyBuffer);
     memset(fb, 0, sizeof fb);
-    memset(pAttr, 0, sizeof pAttr);
+    memset(pal, 0, sizeof pal);
     if (model < CM_V1 || model > CM_LAST) model = CM_V2A;
     built = Build();
 }
@@ -814,46 +841,60 @@ void PmdMachine::InsertMegaModule()
         host_log(1, "cannot read the MegaModule image \"%s\"", cfg.mrm);
 }
 
+/* What a monitor makes of a colour: B&W and green show its luma (Rec.601);
+ * a colour monitor shows it as it is. The stock picture's WHITE and SILVER
+ * come out unchanged on B&W, and as the phosphor's full and half bright on
+ * green. */
+static uint32_t on_monitor(uint32_t rgb, int monitor)
+{
+    unsigned r = rgb >> 16 & 0xFF, g = rgb >> 8 & 0xFF, b = rgb & 0xFF;
+    unsigned y = (299 * r + 587 * g + 114 * b + 500) / 1000;
+    if (monitor == PMD85_MONITOR_COLOR)
+        return rgb;
+    if (monitor == PMD85_MONITOR_GREEN) {
+        const uint32_t ph = k_palette[PHOSPHOR];
+        return ((ph >> 16 & 0xFF) * y / 255) << 16 | ((ph >> 8 & 0xFF) * y / 255) << 8 |
+               (ph & 0xFF) * y / 255;
+    }
+    return y << 16 | y << 8 | y;
+}
+
 void PmdMachine::SetColors()
 {
-    /* ScreenPMD85::SetColorProfile + SetColorAttr */
-    BYTE cAttr[4];
+    /* ScreenPMD85::SetColorProfile + SetColorAttr, then the monitor */
+    BYTE cAttr[4], idx[8];
     for (int i = 0; i < 4; i++)
         cAttr[i] = (BYTE)((cfg.attr[i] >= 0 && cfg.attr[i] <= WHITE) ? cfg.attr[i] : WHITE);
 
-    switch (cfg.color_profile) {
+    memset(idx, BLACK, sizeof idx);
+    switch (cfg.signal) {
     default:
-    case PMD85_COLOR_BW:   /* upstream's CP_STANDARD */
-        pAttr[0] = WHITE;
-        pAttr[1] = SILVER;
-        pAttr[2] = WHITE;
-        pAttr[3] = SILVER;
+    case PMD85_SIGNAL_BW:   /* upstream's CP_STANDARD */
+        idx[0] = WHITE;
+        idx[1] = SILVER;
+        idx[2] = WHITE;
+        idx[3] = SILVER;
         blinkingEnabled = true;
         break;
-    case PMD85_COLOR_GREEN:
-        pAttr[0] = PHOSPHOR;
-        pAttr[1] = PHOSPHOR_HALF;
-        pAttr[2] = PHOSPHOR;
-        pAttr[3] = PHOSPHOR_HALF;
-        blinkingEnabled = true;
-        break;
-    case PMD85_COLOR_RGBM: /* CP_COLOR */
+    case PMD85_SIGNAL_RGBM: /* CP_COLOR */
         for (int i = 0; i < 4; i++)
-            pAttr[i] = pAttr[i + 4] = cAttr[i];
+            idx[i] = idx[i + 4] = cAttr[i];
         blinkingEnabled = false;
         break;
-    case PMD85_COLOR_COLORACE:
-        pAttr[0] = BLACK;
-        pAttr[1] = RED;
-        pAttr[2] = BLUE;
-        pAttr[3] = FUCHSIA;
-        pAttr[4] = LIME;
-        pAttr[5] = YELLOW;
-        pAttr[6] = AQUA;
-        pAttr[7] = WHITE;
+    case PMD85_SIGNAL_COLORACE:
+        idx[0] = BLACK;
+        idx[1] = RED;
+        idx[2] = BLUE;
+        idx[3] = FUCHSIA;
+        idx[4] = LIME;
+        idx[5] = YELLOW;
+        idx[6] = AQUA;
+        idx[7] = WHITE;
         blinkingEnabled = false;
         break;
     }
+    for (int i = 0; i < 8; i++)
+        pal[i] = on_monitor(k_palette[idx[i]], cfg.video_monitor);
 }
 
 void PmdMachine::Render()
@@ -862,8 +903,8 @@ void PmdMachine::Render()
     const BYTE *vram = memory->GetVramPointer();
     if (!vram) return;
 
-    bool colorace = (cfg.color_profile == PMD85_COLOR_COLORACE);
-    BYTE a[4] = { pAttr[0], pAttr[1], pAttr[2], pAttr[3] };
+    bool colorace = (cfg.signal == PMD85_SIGNAL_COLORACE);
+    uint32_t a[4] = { pal[0], pal[1], pal[2], pal[3] };
     if (blinkingEnabled && blinkState)
         a[2] = a[3] = 0;
 
@@ -876,11 +917,11 @@ void PmdMachine::Render()
         for (int i = 0; i < 48; i++) {
             BYTE b = row[i];
             BYTE d = (BYTE)((b & 0xC0) >> 6);
-            BYTE c;
+            uint32_t c;
             if (colorace) {
                 const BYTE *pair = (h & 1) ? row + 64 : row - 64;
                 BYTE e = (BYTE)((pair[i] & 0xC0) >> 6);
-                c = pAttr[d | e | ((d & e) ? 0 : 4)];
+                c = pal[d | e | ((d & e) ? 0 : 4)];
             } else if (!width384) {
                 c = a[d];
             } else {
@@ -888,7 +929,7 @@ void PmdMachine::Render()
             }
             int bits = width384 ? 8 : 6;
             for (int k = 0; k < bits; k++)
-                *dst++ = k_palette[(b & (1 << k)) ? c : 0];
+                *dst++ = (b & (1 << k)) ? c : 0;
         }
     }
 }
@@ -1770,8 +1811,10 @@ void pmd85host_core_run_frame(void)
     if (!g_machine) return;
     if (reset) g_machine->Reset();
     {
-        int color = g_cmd_color.exchange(-1);
-        if (color >= 0) g_machine->SetColorProfile(color);
+        int video = g_cmd_video.exchange(-1);
+        if (video >= 0) g_machine->SetVideo(video >> 8, video & 0xFF);
+        int levels = g_cmd_levels.exchange(-1);
+        if (levels >= 0) g_machine->mixer.SetLevels(levels >> 16, levels & 0xFFFF);
     }
 
     mouse_service(g_machine);

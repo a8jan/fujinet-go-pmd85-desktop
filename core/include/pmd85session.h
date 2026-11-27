@@ -53,13 +53,20 @@ enum {
     PMD85SESSION_MODEL_C2717,
 };
 
-/* Colour profiles. */
+/* The picture is two choices: the video signal the computer puts out (its
+ * colours), and the monitor it is shown on. Every pair works: a colour
+ * signal on a B&W or green monitor shows its colours as brightness. */
 enum {
-    PMD85SESSION_COLOR_BW = 0,     /* the black-and-white TV: white, half-bright, blink */
-    PMD85SESSION_COLOR_GREEN,      /* the same on a green monitor */
-    PMD85SESSION_COLOR_RGBM,       /* attributes as four colours */
-    PMD85SESSION_COLOR_COLORACE,   /* the ColorACE modification: eight colours */
-    PMD85SESSION_COLOR_COUNT
+    PMD85SESSION_SIGNAL_BW = 0,    /* the stock picture: full / half bright, blinking */
+    PMD85SESSION_SIGNAL_RGBM,      /* the RGBM modification: attributes as four colours */
+    PMD85SESSION_SIGNAL_COLORACE,  /* the ColorACE modification: eight colours */
+    PMD85SESSION_SIGNAL_COUNT
+};
+enum {
+    PMD85SESSION_MONITOR_BW = 0,   /* black and white */
+    PMD85SESSION_MONITOR_GREEN,    /* green phosphor */
+    PMD85SESSION_MONITOR_COLOR,
+    PMD85SESSION_MONITOR_COUNT
 };
 
 /* What sits in the ROM-module slot -- which, on a PMD 85-2 or 2A, decides
@@ -99,7 +106,8 @@ typedef struct {
 
 typedef struct {
     int model;          /* PMD85SESSION_MODEL_* */
-    int color_profile;  /* PMD85SESSION_COLOR_* */
+    int video_signal;   /* PMD85SESSION_SIGNAL_* */
+    int monitor;        /* PMD85SESSION_MONITOR_* */
     int module;         /* PMD85SESSION_MODULE_* */
     int ram256k;        /* 2A/3: the 256 KB RAM expansion */
     int mif85;          /* MIF 85 music interface */
@@ -141,7 +149,8 @@ void pmd85session_settings_flush(pmd85session *s);
 
 /* Menu labels, NULL past the end. */
 const char *pmd85session_model_name(int idx);
-const char *pmd85session_color_name(int idx);
+const char *pmd85session_signal_name(int idx);
+const char *pmd85session_monitor_name(int idx);
 const char *pmd85session_module_name(int idx);
 /* 1 when the module option means anything on this model (the ROM-module slot
  * exists on the PMD 85 models and the Didaktik Alfa/Alfa 2, not on the Mato
@@ -153,10 +162,11 @@ int  pmd85session_module_supported(int model, int module);
 const char *pmd85session_module_hint(pmd85session *s, int model, int module);
 
 /* Live changes. Model, module and peripherals rebuild the machine (a cold
- * start; FujiNet stays up and the Becker link reconnects); the colour profile
- * applies at once. All persist. */
+ * start; FujiNet stays up and the Becker link reconnects); the signal and
+ * the monitor apply at once. All persist. */
 void pmd85session_set_model(pmd85session *s, int model);
-void pmd85session_set_color_profile(pmd85session *s, int profile);
+void pmd85session_set_video_signal(pmd85session *s, int signal);
+void pmd85session_set_monitor(pmd85session *s, int monitor);
 void pmd85session_set_module(pmd85session *s, int module);
 /* Pick a module image and switch to PMD85SESSION_MODULE_FILE. 0, or -1 with
  * pmd85session_last_error() set (missing, empty or over 8 MB) and nothing
@@ -168,7 +178,8 @@ const char *pmd85session_module_file(pmd85session *s);
 int  pmd85session_module_file_ok(pmd85session *s);
 void pmd85session_set_peripheral(pmd85session *s, const char *key, int on);
 int  pmd85session_model(const pmd85session *s);
-int  pmd85session_color_profile(const pmd85session *s);
+int  pmd85session_video_signal(const pmd85session *s);
+int  pmd85session_monitor(const pmd85session *s);
 int  pmd85session_module(const pmd85session *s);
 
 /* RESET (the machine's own key: memory kept) and a cold restart. */
@@ -279,6 +290,18 @@ unsigned pmd85session_gamepad_last_event(pmd85session *s, char *dst, int dstsz);
  * Safe on the audio thread. Returns nsamples. */
 int  pmd85session_render_audio(pmd85session *s, int16_t *out, int nsamples);
 void pmd85session_set_mute(pmd85session *s, int mute);
+/* The sound output on or off ("enable_audio"), at once: the audio device is
+ * opened or closed, the machine keeps running. 0, or -1 with last_error set
+ * when it would not open. */
+int  pmd85session_set_audio_enabled(pmd85session *s, int on);
+int  pmd85session_audio_enabled(pmd85session *s);
+/* The beeper's (and the tape's) and the MIF 85's levels, percent, 0..200;
+ * at 100 the two sound about as loud. At once, and persisted
+ * ("beeper_level", "mif85_level"). */
+#define PMD85SESSION_LEVEL_MAX 200
+void pmd85session_set_audio_levels(pmd85session *s, int beeper, int mif85);
+int  pmd85session_beeper_level(pmd85session *s);
+int  pmd85session_mif85_level(pmd85session *s);
 
 /* ---- FujiNet -------------------------------------------------------------- */
 

@@ -1,12 +1,13 @@
 /*
- * The Settings window. Three kinds of option, by when they take effect (as
- * in the GNOME app's Preferences):
+ * The Settings window: the Machine, Video, Audio, Input and FujiNet tabs.
+ * Three kinds of option, by when they take effect (as in the GNOME app's
+ * Preferences):
  *
- *   display    how the picture is drawn (aspect, scaling) -- at once;
+ *   at once    how the picture is drawn (aspect, scaling), the colors and the
+ *              monitor, the sound on/off and its levels;
  *   machine    model, ROM module, peripherals -- the machine is rebuilt and
  *              cold-started at once (FujiNet stays up, the link reconnects);
- *              the colors apply without a restart;
- *   session    FujiNet and sound decide what the session starts, so they
+ *   session    the FujiNet choices decide what the session starts, so they
  *              apply when the window closes, by restarting it.
  *
  * Copyright (C) 2026 Thomas Cherryhomes, FujiNet Go contributors
@@ -18,6 +19,7 @@
 #import "AppDelegate.h"
 #import "DisplayView.h"
 
+#include <math.h>
 #include <string.h>
 
 /* what a checkbox's change does (its tag) */
@@ -28,6 +30,8 @@ enum {
     KIND_PLAIN,           /* stored, read where it is used */
     KIND_TAPE,            /* the tape options */
     KIND_INPUT,           /* a peripheral, and the pads' rows follow */
+    KIND_AUDIO,           /* the sound output, opened or closed at once */
+    KIND_MIF85,           /* a peripheral, and its level follows */
 };
 
 #define PAD_ROWS_MAX 8
@@ -43,7 +47,9 @@ static NSString *str(const char *s)
     NSWindow *_window;
     BOOL _sessionDirty;
 
-    NSPopUpButton *_model, *_module, *_colors;
+    NSPopUpButton *_model, *_module, *_signal, *_monitor;
+    NSSlider *_beeperLevel, *_mif85Level;
+    NSTextField *_beeperText, *_mif85Text;
     NSTextField *_moduleFile;
     NSTextField *_addr;
     NSStackView *_pads;
@@ -99,6 +105,24 @@ static NSString *str(const char *s)
     p.target = self;
     p.action = action;
     return p;
+}
+
+/* A level, 0 to 200 %, its value beside it; 100 (the beeper and the MIF 85
+ * about as loud) is the middle tick. */
+- (NSView *)level:(int)value slider:(NSSlider * __strong *)slider text:(NSTextField * __strong *)text
+{
+    NSSlider *sl = [NSSlider sliderWithValue:value minValue:0 maxValue:PMD85SESSION_LEVEL_MAX
+                                      target:self action:@selector(levelChanged:)];
+    sl.numberOfTickMarks = 5;
+    sl.continuous = YES;
+    [sl.widthAnchor constraintEqualToConstant:220].active = YES;
+    NSTextField *t = [NSTextField labelWithString:[NSString stringWithFormat:@"%d %%", value]];
+    [t.widthAnchor constraintEqualToConstant:50].active = YES;
+    *slider = sl;
+    *text = t;
+    NSStackView *row = [NSStackView stackViewWithViews:@[ sl, t ]];
+    row.spacing = 8;
+    return row;
 }
 
 static const char *aspect_name(int i)
@@ -184,16 +208,20 @@ static NSView *blank(void)
                            kind:KIND_PERIPHERAL] ],
         @[ blank(), [self note:@"The 85-3 starts in the 85-2 mode, which auto-runs the ROM module."] ],
         @[ [self heading:@"Peripherals"], blank() ],
-        @[ blank(), [self check:@"MIF 85 music interface" key:"mif85" def:0 kind:KIND_PERIPHERAL] ],
-        @[ blank(), [self note:@"SAA1099 sound on ports ECh-EFh."] ],
         @[ blank(), [self check:@"PMD 32 disk drive" key:"pmd32" def:0 kind:KIND_INPUT] ],
         @[ blank(), [self note:@"On the GPIO port (takes joystick port A). Its disks are in "
                                @"Machine ▸ PMD 32 Disks."] ],
-        @[ [self heading:@"Tape"], blank() ],
-        @[ blank(), [self check:@"Flash load" key:"tape_flash" def:1 kind:KIND_TAPE] ],
+        @[ blank(), [self check:@"Tape flash load" key:"tape_flash" def:1 kind:KIND_TAPE] ],
         @[ blank(), [self note:@"A program's body goes into memory at once; off loads in real "
                                @"time at 1200 Bd."] ],
         @[ blank(), [self check:@"Tape sound" key:"tape_sound" def:0 kind:KIND_TAPE] ],
+    ]];
+}
+
+/* The keyboard: the first rows of the Input tab. */
+- (NSArray<NSArray<NSView *> *> *)keyboardRows
+{
+    return @[
         @[ [self heading:@"Keyboard"], blank() ],
         @[ blank(), [self check:@"Swap Z and Y (QWERTZ keyboards)" key:"exchange_zy" def:1
                            kind:KIND_KEYBOARD] ],
@@ -206,14 +234,16 @@ static NSView *blank(void)
                                @"Page Up/Down are RCL/CLR. The app's keys are Command ones: "
                                @"Cmd+R RESET, Cmd+Shift+R cold restart, Cmd+Shift+C colors, "
                                @"Cmd+T the tape, Cmd+P play/stop, Option+F12 or Cmd+D the debugger."] ],
-    ]];
+    ];
 }
 
-- (NSView *)displayPage
+- (NSView *)videoPage
 {
     pmd85session *s = _session;
-    _colors = [self popup:pmd85session_color_name selected:pmd85session_color_profile(s)
-                   action:@selector(colorsChanged:)];
+    _signal = [self popup:pmd85session_signal_name selected:pmd85session_video_signal(s)
+                   action:@selector(signalChanged:)];
+    _monitor = [self popup:pmd85session_monitor_name selected:pmd85session_monitor(s)
+                    action:@selector(monitorChanged:)];
     NSPopUpButton *aspect = [self popup:aspect_name
                                selected:pmd85session_get_int(s, "aspect_mode", PMD85SESSION_ASPECT_TV)
                                  action:@selector(aspectChanged:)];
@@ -222,10 +252,13 @@ static NSView *blank(void)
                                   action:@selector(scalingChanged:)];
     return [self page:@[
         @[ [self heading:@"Picture"], blank() ],
-        @[ [NSTextField labelWithString:@"Colors:"], _colors ],
-        @[ blank(), [self note:@"Black & White is the TV picture (white, half bright, blinking), "
-                               @"Green the same on a green monitor; RGBM and ColorACE are the "
-                               @"color modifications (Cmd+Shift+C)."] ],
+        @[ [NSTextField labelWithString:@"Colors:"], _signal ],
+        @[ blank(), [self note:@"What the computer puts out: the stock black-and-white picture "
+                               @"(full and half bright, blinking), or the RGBM or ColorACE color "
+                               @"modification (Cmd+Shift+C)."] ],
+        @[ [NSTextField labelWithString:@"Monitor:"], _monitor ],
+        @[ blank(), [self note:@"What it is shown on: a black-and-white or green monitor shows "
+                               @"colors as brightness."] ],
         @[ [NSTextField labelWithString:@"Aspect:"], aspect ],
         @[ [NSTextField labelWithString:@"Scaling:"], scaling ],
         @[ blank(), [self note:@"Sharp: even, crisp pixels at any size. Nearest: crisp, uneven. "
@@ -240,7 +273,8 @@ static NSView *blank(void)
     _pads.alignment = NSLayoutAttributeLeading;
     _pads.spacing = 6;
     [self fillPads];
-    return [self page:@[
+    NSMutableArray<NSArray<NSView *> *> *rows = [[self keyboardRows] mutableCopy];
+    [rows addObjectsFromArray:@[
         @[ [self heading:@"Gamepads"], blank() ],
         @[ blank(), [self check:@"Joystick 4004/482" key:"joystick" def:1 kind:KIND_INPUT] ],
         @[ blank(), [self note:@"The interface on the GPIO ports (the machine restarts). Each "
@@ -257,6 +291,27 @@ static NSView *blank(void)
                                @"-2A, -3 and Consul 2717; the machine restarts."] ],
         @[ blank(), [self check:@"Hide the pointer over the screen" key:"mouse_hide_pointer" def:1
                            kind:KIND_PLAIN] ],
+    ]];
+    return [self page:rows];
+}
+
+- (NSView *)audioPage
+{
+    pmd85session *s = _session;
+    NSView *beeper = [self level:pmd85session_beeper_level(s) slider:&_beeperLevel text:&_beeperText];
+    NSView *mif = [self level:pmd85session_mif85_level(s) slider:&_mif85Level text:&_mif85Text];
+    _mif85Level.enabled = pmd85session_get_int(s, "mif85", 0) != 0;
+    return [self page:@[
+        @[ [self heading:@"Sound"], blank() ],
+        @[ blank(), [self check:@"Sound" key:"enable_audio" def:1 kind:KIND_AUDIO] ],
+        @[ blank(), [self note:@"All of the PMD's sound, and FujiNet's. The levels are balanced: "
+                               @"at 100 % the beeper and the MIF 85 sound about as loud."] ],
+        @[ [NSTextField labelWithString:@"Beeper:"], beeper ],
+        @[ blank(), [self note:@"The speaker, and the tape."] ],
+        @[ [self heading:@"MIF 85"], blank() ],
+        @[ blank(), [self check:@"MIF 85 music interface" key:"mif85" def:0 kind:KIND_MIF85] ],
+        @[ blank(), [self note:@"SAA1099 sound on ports ECh-EFh (the machine restarts)."] ],
+        @[ [NSTextField labelWithString:@"MIF 85:"], mif ],
     ]];
 }
 
@@ -278,8 +333,6 @@ static NSView *blank(void)
                            kind:KIND_SESSION] ],
         @[ blank(), [self note:@"A FujiNet running elsewhere, e.g. fujinet-pc on another machine."] ],
         @[ [NSTextField labelWithString:@"Address:"], _addr ],
-        @[ [self heading:@"Sound"], blank() ],
-        @[ blank(), [self check:@"Sound" key:"enable_audio" def:1 kind:KIND_SESSION] ],
     ]];
 }
 
@@ -289,7 +342,8 @@ static NSView *blank(void)
 {
     NSArray<NSArray *> *pages = @[
         @[ @"Machine", [self machinePage] ],
-        @[ @"Display", [self displayPage] ],
+        @[ @"Video", [self videoPage] ],
+        @[ @"Audio", [self audioPage] ],
         @[ @"Input", [self inputPage] ],
         @[ @"FujiNet", [self fujinetPage] ],
     ];
@@ -346,7 +400,8 @@ static NSView *blank(void)
 - (void)sync
 {
     [_model selectItemAtIndex:pmd85session_model(_session)];
-    [_colors selectItemAtIndex:pmd85session_color_profile(_session)];
+    [_signal selectItemAtIndex:pmd85session_video_signal(_session)];
+    [_monitor selectItemAtIndex:pmd85session_monitor(_session)];
     [self refreshModule];
     for (NSView *v in [self allControls:_window.contentView])
         if ([v isKindOfClass:[NSButton class]] && ((NSButton *)v).identifier.length &&
@@ -415,6 +470,14 @@ static NSView *blank(void)
         _sessionDirty = YES;
         if (!strcmp(key, "fujinet_external")) _addr.enabled = on;
         break;
+    case KIND_AUDIO:
+        if (pmd85session_set_audio_enabled(_session, on) != 0)
+            NSLog(@"sound: %s", pmd85session_last_error(_session));
+        break;
+    case KIND_MIF85:
+        pmd85session_set_peripheral(_session, key, on);
+        _mif85Level.enabled = on;
+        break;
     case KIND_TAPE: {
         int flash = pmd85session_get_int(_session, "tape_flash", 1);
         int sound = pmd85session_get_int(_session, "tape_sound", 0);
@@ -467,9 +530,24 @@ static NSView *blank(void)
     [self refreshModule];
 }
 
-- (void)colorsChanged:(NSPopUpButton *)p
+- (void)signalChanged:(NSPopUpButton *)p
 {
-    pmd85session_set_color_profile(_session, (int)p.indexOfSelectedItem);
+    pmd85session_set_video_signal(_session, (int)p.indexOfSelectedItem);
+}
+
+- (void)monitorChanged:(NSPopUpButton *)p
+{
+    pmd85session_set_monitor(_session, (int)p.indexOfSelectedItem);
+}
+
+- (void)levelChanged:(NSSlider *)sender
+{
+    (void)sender;
+    const int beeper = (int)lround(_beeperLevel.doubleValue);
+    const int mif = (int)lround(_mif85Level.doubleValue);
+    _beeperText.stringValue = [NSString stringWithFormat:@"%d %%", beeper];
+    _mif85Text.stringValue = [NSString stringWithFormat:@"%d %%", mif];
+    pmd85session_set_audio_levels(_session, beeper, mif);
 }
 
 - (void)aspectChanged:(NSPopUpButton *)p

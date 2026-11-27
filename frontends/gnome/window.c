@@ -333,8 +333,16 @@ static gboolean status_tick(gpointer user_data)
     {
         GString *g = g_string_new(pmd85session_model_name(pmd85session_model(s)));
         pmd85session_tape_info t;
-        g_string_append_printf(g, " \xc2\xb7 %s",
-                               pmd85session_color_name(pmd85session_color_profile(s)));
+        {
+            /* the signal; its monitor too when that changes the picture (a
+             * B&W signal looks the same on a colour monitor) */
+            const int sig = pmd85session_video_signal(s), mon = pmd85session_monitor(s);
+            const int plain = sig == PMD85SESSION_SIGNAL_BW
+                ? mon != PMD85SESSION_MONITOR_GREEN : mon == PMD85SESSION_MONITOR_COLOR;
+            g_string_append_printf(g, " \xc2\xb7 %s", pmd85session_signal_name(sig));
+            if (!plain)
+                g_string_append_printf(g, " on %s", pmd85session_monitor_name(mon));
+        }
         g_string_append_printf(g, " \xc2\xb7 %s", link);
         /* the page only when there are pages: an image over 32 KB */
         if (page >= 0 && pmd85session_mega_size(s) > 32 * 1024)
@@ -394,8 +402,8 @@ static gboolean hotkey(Pmd85Window *self, guint k, GdkModifierType state)
         g_action_group_activate_action(g, "fullscreen", NULL);
         return TRUE;
     case GDK_KEY_c: {
-        const int next = (pmd85session_color_profile(self->session) + 1) % PMD85SESSION_COLOR_COUNT;
-        g_action_group_activate_action(g, "color", g_variant_new_int32(next));
+        const int next = (pmd85session_video_signal(self->session) + 1) % PMD85SESSION_SIGNAL_COUNT;
+        g_action_group_activate_action(g, "video-signal", g_variant_new_int32(next));
         return TRUE;   /* the subtitle shows it */
     }
     case GDK_KEY_t:
@@ -513,7 +521,8 @@ void pmd85_window_sync_menu(Pmd85Window *self)
 {
     set_radio_state(self, "model", pmd85session_model(self->session));
     set_radio_state(self, "module", pmd85session_module(self->session));
-    set_radio_state(self, "color", pmd85session_color_profile(self->session));
+    set_radio_state(self, "video-signal", pmd85session_video_signal(self->session));
+    set_radio_state(self, "monitor", pmd85session_monitor(self->session));
 }
 
 static void action_reset(GSimpleAction *action, GVariant *param,
@@ -667,13 +676,22 @@ static void action_module(GSimpleAction *action, GVariant *param,
                                   pmd85session_module(self->session)));
 }
 
-static void action_color(GSimpleAction *action, GVariant *param,
-                         gpointer user_data)
+static void action_video_signal(GSimpleAction *action, GVariant *param,
+                                gpointer user_data)
 {
     Pmd85Window *self = PMD85_WINDOW(user_data);
-    pmd85session_set_color_profile(self->session, g_variant_get_int32(param));
+    pmd85session_set_video_signal(self->session, g_variant_get_int32(param));
     g_simple_action_set_state(action, g_variant_new_int32(
-                                  pmd85session_color_profile(self->session)));
+                                  pmd85session_video_signal(self->session)));
+}
+
+static void action_monitor(GSimpleAction *action, GVariant *param,
+                           gpointer user_data)
+{
+    Pmd85Window *self = PMD85_WINDOW(user_data);
+    pmd85session_set_monitor(self->session, g_variant_get_int32(param));
+    g_simple_action_set_state(action, g_variant_new_int32(
+                                  pmd85session_monitor(self->session)));
 }
 
 static void action_fullscreen(GSimpleAction *action, GVariant *param,
@@ -1216,9 +1234,17 @@ static GMenu *build_menu(GMenu *disks)
     g_menu_append(machine, "Cold Restart (Alt+Shift+F5)", "win.cold");
     g_menu_append_section(menu, "Machine", G_MENU_MODEL(machine));
 
-    sub = radio_menu("win.color", pmd85session_color_name);
-    g_menu_append_submenu(view, "Colors (Alt+C)", G_MENU_MODEL(sub));
-    g_object_unref(sub);
+    {   /* the computer's colours (Alt+C steps them), and the monitor */
+        GMenu *video = g_menu_new();
+        sub = radio_menu("win.video-signal", pmd85session_signal_name);
+        g_menu_append_section(video, "Colors (Alt+C)", G_MENU_MODEL(sub));
+        g_object_unref(sub);
+        sub = radio_menu("win.monitor", pmd85session_monitor_name);
+        g_menu_append_section(video, "Monitor", G_MENU_MODEL(sub));
+        g_object_unref(sub);
+        g_menu_append_submenu(view, "Colors", G_MENU_MODEL(video));
+        g_object_unref(video);
+    }
     g_menu_append(view, "Fullscreen (Alt+F)", "win.fullscreen");
     g_menu_append_section(menu, "View", G_MENU_MODEL(view));
 
@@ -1372,8 +1398,10 @@ GtkWidget *pmd85_window_new(AdwApplication *app, pmd85session *session)
                      G_CALLBACK(action_model));
     add_radio_action(self, "module", pmd85session_module(session),
                      G_CALLBACK(action_module));
-    add_radio_action(self, "color", pmd85session_color_profile(session),
-                     G_CALLBACK(action_color));
+    add_radio_action(self, "video-signal", pmd85session_video_signal(session),
+                     G_CALLBACK(action_video_signal));
+    add_radio_action(self, "monitor", pmd85session_monitor(session),
+                     G_CALLBACK(action_monitor));
 
     header = ADW_HEADER_BAR(adw_header_bar_new());
     self->title = ADW_WINDOW_TITLE(adw_window_title_new("FujiNet Go PMD 85", ""));

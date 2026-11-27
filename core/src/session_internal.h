@@ -56,7 +56,8 @@ struct pmd85session {
 
     /* what the UI last asked for (applied through the host's command queue) */
     volatile int cur_model;
-    volatile int cur_color;
+    volatile int cur_signal;
+    volatile int cur_monitor;
     volatile int cur_module;
 
     /* the emulator thread's start handshake: 0 pending, 1 up, -1 failed */

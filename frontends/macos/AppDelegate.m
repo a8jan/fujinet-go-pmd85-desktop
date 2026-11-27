@@ -8,7 +8,7 @@
  * Ctrl (STOP), and Option types characters -- and closing the main window
  * quits, as in the Atari 800 app.
  *
- *   Cmd+R RESET, Cmd+Shift+R cold restart, Cmd+Shift+C next colors,
+ *   Cmd+R RESET, Cmd+Shift+R cold restart, Cmd+Shift+C the next colors,
  *   Ctrl+Cmd+F full screen, Cmd+T the Tape window, Cmd+P tape play/stop,
  *   Cmd+[ / Cmd+] previous/next file, Cmd+O load tape, Cmd+S save tape,
  *   Cmd+L FujiNet's console log, Cmd+, Settings.
@@ -203,9 +203,16 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     else
         link = @"no FujiNet";
 
+    /* the signal; its monitor too when that changes the picture (a B&W
+     * signal looks the same on a colour monitor) */
+    const int sig = pmd85session_video_signal(s), mon = pmd85session_monitor(s);
+    const BOOL plain = sig == PMD85SESSION_SIGNAL_BW ? mon != PMD85SESSION_MONITOR_GREEN
+                                                     : mon == PMD85SESSION_MONITOR_COLOR;
+    NSString *video = plain ? str(pmd85session_signal_name(sig))
+                            : [NSString stringWithFormat:@"%@ on %@", str(pmd85session_signal_name(sig)),
+                                                          str(pmd85session_monitor_name(mon))];
     NSMutableString *sub = [NSMutableString stringWithFormat:@"%@ · %@ · %@",
-        str(pmd85session_model_name(pmd85session_model(s))),
-        str(pmd85session_color_name(pmd85session_color_profile(s))), link];
+        str(pmd85session_model_name(pmd85session_model(s))), video, link];
     /* the page only when there are pages: an image over 32 KB */
     if (page >= 0 && pmd85session_mega_size(s) > 32 * 1024)
         [sub appendFormat:@" · MRM #%d", page];
@@ -305,15 +312,20 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
 
 - (void)selectColor:(NSMenuItem *)sender
 {
-    pmd85session_set_color_profile(_session, (int)sender.tag);
+    pmd85session_set_video_signal(_session, (int)sender.tag);
 }
 
-/* the subtitle shows it */
+- (void)selectMonitor:(NSMenuItem *)sender
+{
+    pmd85session_set_monitor(_session, (int)sender.tag);
+}
+
+/* the colors only (the monitor stays); the subtitle shows it */
 - (void)nextColor:(id)sender
 {
     (void)sender;
-    pmd85session_set_color_profile(_session, (pmd85session_color_profile(_session) + 1) %
-                                                 PMD85SESSION_COLOR_COUNT);
+    pmd85session_set_video_signal(_session, (pmd85session_video_signal(_session) + 1) %
+                                                PMD85SESSION_SIGNAL_COUNT);
 }
 
 - (void)resetMachine:(id)sender
@@ -930,8 +942,14 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     /* View */
     NSMenu *view = [self topMenu:@"View" in:bar];
     {
+        /* the computer's colours, then the monitor; a disabled item heads
+         * each (section headers are macOS 14) */
         NSMenu *colors = [self submenu:@"Colors" of:view].submenu;
-        [self radio:colors action:@selector(selectColor:) names:pmd85session_color_name];
+        [colors addItemWithTitle:@"Colors" action:NULL keyEquivalent:@""];
+        [self radio:colors action:@selector(selectColor:) names:pmd85session_signal_name];
+        [colors addItem:[NSMenuItem separatorItem]];
+        [colors addItemWithTitle:@"Monitor" action:NULL keyEquivalent:@""];
+        [self radio:colors action:@selector(selectMonitor:) names:pmd85session_monitor_name];
         [colors addItem:[NSMenuItem separatorItem]];
         [colors addItem:[self item:@"Next Colors" action:@selector(nextColor:) key:@"c"
                          modifiers:cmdShift]];
@@ -987,8 +1005,13 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
         return pmd85session_module_supported(pmd85session_model(s), (int)item.tag) != 0;
     }
     if (a == @selector(selectColor:)) {
-        item.state = item.tag == pmd85session_color_profile(s) ? NSControlStateValueOn
-                                                               : NSControlStateValueOff;
+        item.state = item.tag == pmd85session_video_signal(s) ? NSControlStateValueOn
+                                                              : NSControlStateValueOff;
+        return YES;
+    }
+    if (a == @selector(selectMonitor:)) {
+        item.state = item.tag == pmd85session_monitor(s) ? NSControlStateValueOn
+                                                         : NSControlStateValueOff;
         return YES;
     }
     if (a == @selector(fujinetRestart:))

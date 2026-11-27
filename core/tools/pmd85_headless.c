@@ -7,7 +7,10 @@
  *   pmd85-headless [options] [events]
  *
  *   --model 1|2|2A|3       the machine (2A)
- *   --colors bw|green|rgbm|colorace  the display (bw)
+ *   --colors bw|green|rgbm|colorace  the picture (bw): the B&W signal on a
+ *                          B&W or green monitor, or a colour signal on a
+ *                          colour monitor
+ *   --monitor bw|green|color  then another monitor for that signal
  *   --mif85                the MIF 85 music interface fitted (SAA1099, ports ECh-EFh)
  *   --load FILE[@ADDR]     a raw image into RAM at ADDR (hex, 0000), once the
  *                          monitor is up; several may be given
@@ -288,7 +291,7 @@ int main(int argc, char **argv)
     char dir[] = "/tmp/pmd85-headless-XXXXXX", cfg[64], data[64], lib[1200];
     const char *symbols = NULL, *fn_addr = NULL, *fn_log = NULL, *prof_out = NULL;
     long frames = 500, pc = -1, sp = -1;
-    int colors = PMD85SESSION_COLOR_BW;
+    int signal = PMD85SESSION_SIGNAL_BW, monitor = PMD85SESSION_MONITOR_BW;
     int model = PMD85SESSION_MODEL_2A, fujinet = 1, nload = 0, profiling = 0, tracing = 0, mif85 = 0;
     load loads[8];
     pmd85session_paths paths;
@@ -327,10 +330,24 @@ int main(int argc, char **argv)
         } else if (!strcmp(a, "--frames")) {
             NEED();
             frames = atol(v);
-        } else if (!strcmp(a, "--colors") && i + 1 < argc) {
-            const char *v = argv[++i];
-            colors = !strcmp(v, "green") ? PMD85SESSION_COLOR_GREEN : !strcmp(v, "rgbm") ? PMD85SESSION_COLOR_RGBM
-                   : !strcmp(v, "colorace") ? PMD85SESSION_COLOR_COLORACE : PMD85SESSION_COLOR_BW;
+        } else if (!strcmp(a, "--colors")) {
+            NEED();
+            if (!strcmp(v, "bw") || !strcmp(v, "green")) {
+                signal = PMD85SESSION_SIGNAL_BW;
+                monitor = v[0] == 'g' ? PMD85SESSION_MONITOR_GREEN : PMD85SESSION_MONITOR_BW;
+            } else if (!strcmp(v, "rgbm") || !strcmp(v, "colorace")) {
+                signal = v[0] == 'r' ? PMD85SESSION_SIGNAL_RGBM : PMD85SESSION_SIGNAL_COLORACE;
+                monitor = PMD85SESSION_MONITOR_COLOR;
+            } else {
+                die("unknown colors %s", v);
+            }
+        } else if (!strcmp(a, "--monitor")) {
+            NEED();
+            monitor = !strcmp(v, "bw") ? PMD85SESSION_MONITOR_BW
+                    : !strcmp(v, "green") ? PMD85SESSION_MONITOR_GREEN
+                    : !strcmp(v, "color") ? PMD85SESSION_MONITOR_COLOR : -1;
+            if (monitor < 0)
+                die("unknown monitor %s", v);
         } else if (!strcmp(a, "--mif85")) {
             mif85 = 1;
         } else if (!strcmp(a, "--set")) {
@@ -448,7 +465,8 @@ int main(int argc, char **argv)
     }
     pmd85session_default_opts(s, &opts);
     opts.model = model;
-    opts.color_profile = colors;
+    opts.video_signal = signal;
+    opts.monitor = monitor;
     opts.mif85 = mif85;
     opts.module = PMD85SESSION_MODULE_NONE;     /* the bare monitor */
     opts.enable_audio = 0;

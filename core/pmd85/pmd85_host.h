@@ -43,13 +43,21 @@ enum {
     PMD85_MODEL_COUNT
 };
 
-/* Colour profiles (TColorProfile). */
+/* The video signal: what the computer (or its colour modification) puts
+ * out. */
 enum {
-    PMD85_COLOR_BW = 0,    /* white / half-bright, blinking: the black-and-white TV */
-    PMD85_COLOR_GREEN,     /* the same on a green monitor */
-    PMD85_COLOR_RGBM,      /* attribute pairs mapped to four colours */
-    PMD85_COLOR_COLORACE,  /* ColorACE: two lines' attributes -> 8 colours */
-    PMD85_COLOR_COUNT
+    PMD85_SIGNAL_BW = 0,   /* the stock picture: full / half bright, blinking */
+    PMD85_SIGNAL_RGBM,     /* attribute pairs mapped to four colours */
+    PMD85_SIGNAL_COLORACE, /* ColorACE: two lines' attributes -> 8 colours */
+    PMD85_SIGNAL_COUNT
+};
+
+/* The monitor the signal is shown on. */
+enum {
+    PMD85_MONITOR_BW = 0,  /* black and white: each colour as its luma */
+    PMD85_MONITOR_GREEN,   /* green phosphor, by luma */
+    PMD85_MONITOR_COLOR,   /* the colours as they are */
+    PMD85_MONITOR_COUNT
 };
 
 /* ROM module kinds. */
@@ -105,12 +113,13 @@ typedef struct pmd85host_config {
     int joystick_gpio0;   /* a 4004/482 joystick on GPIO port A / B */
     int joystick_gpio1;
 
-    int color_profile;    /* PMD85_COLOR_* */
+    int signal;           /* PMD85_SIGNAL_* */
+    int video_monitor;    /* PMD85_MONITOR_* */
     int attr[4];          /* CP_COLOR: TColor index for attribute 00/01/10/11 */
 
     int volume;           /* 0..127 */
-    int beeper_gain;      /* the beeper and tape against volume, percent */
-    int mif85_gain;       /* the MIF 85 against volume, percent */
+    int beeper_level;     /* the beeper and tape, percent (100 = balanced) */
+    int mif85_level;      /* the MIF 85, percent (100 = balanced) */
     int exchange_zy;      /* swap Z and Y (Czech/Slovak keyboards) */
     int numpad;           /* map the numeric keypad */
     int mato_ctrl;        /* Mato: extended control-key mapping */
@@ -144,9 +153,13 @@ const char *pmd85host_last_error(void);
  * cold-boots it (a model or peripheral change, or a "hard reset"). */
 void pmd85host_core_reset(void);
 void pmd85host_core_reconfigure(const pmd85host_config *cfg);
-/* Any thread; the colour profile (PMD85_COLOR_*) changes how frames are
- * rendered and nothing else, so it applies without touching the machine. */
-void pmd85host_set_color_profile(int profile);
+/* Any thread; the signal (PMD85_SIGNAL_*) and monitor (PMD85_MONITOR_*)
+ * change how frames are rendered and nothing else, so they apply without
+ * touching the machine. */
+void pmd85host_set_video(int signal, int monitor);
+/* Any thread; the beeper's and the MIF 85's levels (percent, 0..400), from
+ * the next frame. */
+void pmd85host_set_audio_levels(int beeper, int mif85);
 
 /* --- audio ------------------------------------------------------------------
  * Interleaved stereo S16 at 44100 Hz, 882 frames per emulated frame. fill
