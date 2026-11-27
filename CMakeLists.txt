@@ -97,3 +97,55 @@ foreach(_i RANGE 0 ${_pmd85_icon_last} 2)
     endforeach()
   endif()
 endforeach()
+
+# ---- packaging ------------------------------------------------------------
+#
+# .deb, .rpm and .tar.gz through CPack (.github/workflows/packages.yml builds
+# them, SDL3 linked statically). One package per frontend, as in the
+# family's fujinet-go-atari800-desktop: GNOME (GTK4/libadwaita) and KDE
+# (Qt6) need entirely different runtime libraries.
+if(FRONTEND STREQUAL "gnome")
+  set(CPACK_PACKAGE_NAME "fujinet-go-pmd85-gnome")
+elseif(FRONTEND STREQUAL "kde")
+  set(CPACK_PACKAGE_NAME "fujinet-go-pmd85-kde")
+else()
+  set(CPACK_PACKAGE_NAME "fujinet-go-pmd85")
+endif()
+
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_VENDOR "FujiNet")
+set(CPACK_PACKAGE_CONTACT "https://github.com/a8jan/fujinet-go-pmd85-desktop/issues")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://fujinet.online/")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+    "The Tesla PMD 85 computers with a built-in FujiNet")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
+# The app has its install paths compiled in (PMD85_INSTALL_LIBDIR and
+# _DATADIR, core/CMakeLists.txt), so the package must go where the build was
+# configured for: configure with -DCMAKE_INSTALL_PREFIX=/usr for a package.
+set(CPACK_PACKAGING_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}")
+set(CPACK_STRIP_FILES ON)
+
+if(UNIX AND NOT APPLE)
+  set(CPACK_GENERATOR "DEB;RPM;TGZ")
+
+  # The dependencies come from what is actually linked (dpkg-shlibdeps,
+  # rpmbuild's own generator), not a hand-kept list.
+  set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+  set(CPACK_DEBIAN_PACKAGE_SECTION "games")
+  set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "${CPACK_PACKAGE_HOMEPAGE_URL}")
+  # libfujinet sits in a private directory the app finds by itself; its
+  # own libraries (OpenSSL, expat, zlib) become the package's dependencies
+  set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS
+      "${CMAKE_INSTALL_FULL_LIBDIR}/fujinet-go-pmd85")
+  # the distro's names: fujinet-go-pmd85-gnome_0.1.0_amd64.deb
+  set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+
+  set(CPACK_RPM_PACKAGE_AUTOREQPROV ON)
+  set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-or-later")
+  set(CPACK_RPM_PACKAGE_GROUP "Amusements/Games")
+  set(CPACK_RPM_PACKAGE_URL "${CPACK_PACKAGE_HOMEPAGE_URL}")
+  # fujinet-go-pmd85-gnome-0.1.0-1.x86_64.rpm
+  set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+endif()
+
+include(CPack)

@@ -1,0 +1,131 @@
+name: Packages
+
+# The native Linux packages, .deb, .rpm and .tar.gz (CPack, the block at the
+# end of CMakeLists.txt), built and then installed to prove they work: the
+# .deb's dependencies (dpkg-shlibdeps) must be real packages, and every
+# library the app and libfujinet need must resolve. The release workflow
+# reuses this job (workflow_call).
+#
+# Ubuntu 26.04 in a container: the GNOME frontend needs GTK >= 4.16 and
+# libadwaita >= 1.5, which 24.04 does not have; the packages therefore need
+# a distro at least that new (the flatpak runs anywhere). SDL3 is linked
+# statically, so no package depends on a libSDL3.so no distro ships yet.
+#
+# After fujinet-go-atari800-desktop's release.yml (linux-packages).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  linux-packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        frontend: [gnome]
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    steps:
+      - name: Install build tools and the frontend's toolkit
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential cmake ninja-build pkg-config file \
+            python3 python3-venv python3-jinja2 python3-yaml \
+            libssl-dev libexpat1-dev zlib1g-dev \
+            libgtk-4-dev libadwaita-1-dev desktop-file-utils appstream \
+            libx11-dev libxext-dev libxrandr-dev libxi-dev libxss-dev \
+            libxcursor-dev libxkbcommon-dev libwayland-dev wayland-protocols \
+            libdrm-dev libgbm-dev libgl1-mesa-dev libpulse-dev libasound2-dev \
+            libxtst-dev dpkg-dev rpm
+
+      - uses: actions/checkout@v4
+
+      - name: Mark the workspace safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Build and install static SDL3 (release-3.4.12, pinned)
+        run: |
+          git clone --depth 1 --branch release-3.4.12 \
+            https://github.com/libsdl-org/SDL.git /tmp/sdl3-src
+          cmake -S /tmp/sdl3-src -B /tmp/sdl3-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/tmp/sdl3-install \
+            -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF
+          cmake --build /tmp/sdl3-build
+          cmake --install /tmp/sdl3-build
+
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH=/tmp/sdl3-install \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DFRONTEND=${{ matrix.frontend }}
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        working-directory: build
+        run: ctest --output-on-failure
+
+      # A shared SDL3 left unnoticed would ship packages depending on a
+      # libSDL3.so that no target machine has.
+      - name: The binary does not link libSDL3.so
+        run: |
+          BIN="build/frontends/${{ matrix.frontend }}/fujinet-go-pmd85-${{ matrix.frontend }}"
+          test -f "$BIN" || { echo "::error::$BIN not built"; exit 1; }
+          if ldd "$BIN" | grep -qi libSDL3; then
+            echo "::error::$BIN links libSDL3 dynamically: the static link did not take"
+            ldd "$BIN"
+            exit 1
+          fi
+
+      - name: Package (deb, rpm, tar.gz)
+        working-directory: build
+        run: cpack -G "DEB;RPM;TGZ"
+
+      - name: Show the packages
+        run: |
+          ls -l build/*.deb build/*.rpm build/*.tar.gz
+          dpkg-deb --info build/*.deb
+          echo "--- rpm requires"
+          rpm -qpR build/*.rpm
+          echo "--- rpm files"
+          rpm -qpl build/*.rpm | grep -v '/SD/\|/data/'
+
+      # Installed as a user would: apt resolves the Depends: line, and then
+      # nothing the app or libfujinet loads may be missing.
+      - name: Install the .deb and check it
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./build/*.deb
+          app=/usr/bin/fujinet-go-pmd85-${{ matrix.frontend }}
+          lib=$(dpkg -L fujinet-go-pmd85-${{ matrix.frontend }} | grep '/fujinet-go-pmd85/libfujinet\.so$')
+          id=online.fujinet.go.pmd85.${{ matrix.frontend }}
+          for f in "$app" "$lib" \
+                   /usr/share/applications/$id.desktop \
+                   /usr/share/metainfo/$id.metainfo.xml \
+                   /usr/share/icons/hicolor/512x512/apps/$id.png \
+                   /usr/share/fujinet-go-pmd85/fujinet/fnconfig.ini; do
+            test -e "$f" || { echo "::error::$f not installed"; exit 1; }
+          done
+          for f in "$app" "$lib"; do
+            if ldd "$f" | grep 'not found'; then
+              echo "::error::$f: libraries not found"
+              exit 1
+            fi
+          done
+          desktop-file-validate /usr/share/applications/$id.desktop
+          appstreamcli validate --no-net /usr/share/metainfo/$id.metainfo.xml
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.frontend }}
+          path: |
+            build/*.deb
+            build/*.rpm
+            build/*.tar.gz
+          if-no-files-found: error

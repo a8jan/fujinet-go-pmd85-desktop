@@ -208,7 +208,10 @@ Next
   portal, debugger. (done) tools/dev-gnome.sh uninstall-desktop: removing
   the dev entry's icons left a stale ~/.local/share icon cache, and the
   flatpak (same app id) showed a blank icon.
-  Next: CPack (deb/rpm/tgz, static SDL3), release.yml, README, screenshots.
+  (done) CPack: .deb, .rpm, .tar.gz per frontend (packages.yml: Ubuntu
+  26.04, static SDL3, the .deb installed and its libraries resolved; the
+  packages need GTK 4.16, so a distro that new).
+  Next: release.yml (calls packages.yml), README, screenshots.
 - Upstream: tell the family's display-widget author (Thomas Cherryhomes,
   fujinet-go-coco/adam/apple2/atari800-desktop share frontends/gnome/
   display.c) about the sharp filter here: integer CPU prescale + linear
