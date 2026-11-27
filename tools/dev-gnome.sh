@@ -8,6 +8,8 @@
 #   tools/dev-gnome.sh shell   # a shell in the SDK, same mounts
 #   tools/dev-gnome.sh install-desktop   # launcher entry + icons into
 #                                        # ~/.local/share, starting `run`
+#   tools/dev-gnome.sh uninstall-desktop # remove them again, e.g. before
+#                                        # trying the flatpak (same app id)
 #
 # Run from anywhere; paths resolve against the repository. The FujiNet
 # library comes from the host build (tools/fujinet/work/out/), see README.
@@ -90,11 +92,28 @@ install-desktop)
     command -v update-desktop-database >/dev/null &&
         update-desktop-database "$data/applications" || true
     command -v gtk-update-icon-cache >/dev/null &&
-        gtk-update-icon-cache -q -t "$data/icons/hicolor" || true
+        gtk-update-icon-cache -f -q -t "$data/icons/hicolor" || true
     echo "installed $data/applications/$APP_ID.desktop and icons"
     ;;
+uninstall-desktop)
+    # The icon cache must be rebuilt, not just left: removing the PNGs
+    # touches only the size folders, not hicolor/ itself, so GTK and the
+    # Shell keep trusting a cache that names files no longer there, and an
+    # installed flatpak of the same app id shows a blank icon. -f because
+    # hicolor/'s own mtime has not changed.
+    data=${XDG_DATA_HOME:-$HOME/.local/share}
+    rm -f "$data/applications/$APP_ID.desktop" \
+          "$data"/icons/hicolor/*/apps/"$APP_ID".png
+    command -v update-desktop-database >/dev/null &&
+        update-desktop-database "$data/applications" || true
+    if [ -f "$data/icons/hicolor/icon-theme.cache" ]; then
+        command -v gtk-update-icon-cache >/dev/null &&
+            gtk-update-icon-cache -f -q -t "$data/icons/hicolor" || true
+    fi
+    echo "removed $data/applications/$APP_ID.desktop and icons"
+    ;;
 *)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

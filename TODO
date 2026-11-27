@@ -181,6 +181,13 @@ Next
   arm64; static SDL3 and OpenSSL, ad-hoc signed .app zip as an artifact).
   Later: windows, flatpak, a universal macOS build, release.
 - Flatpak manifests, metainfo, screenshots, README.
+  (done) LICENSE, metainfo (templated version) and desktop polish; the
+  GNOME flatpak (build-aux/flatpak) and flatpak.yml on a hosted runner,
+  bundle as an artifact. Tested: boots CONFIG, web UI, sound, MIF, file
+  portal, debugger. (done) tools/dev-gnome.sh uninstall-desktop: removing
+  the dev entry's icons left a stale ~/.local/share icon cache, and the
+  flatpak (same app id) showed a blank icon.
+  Next: CPack (deb/rpm/tgz, static SDL3), release.yml, README, screenshots.
 - Upstream: tell the family's display-widget author (Thomas Cherryhomes,
   fujinet-go-coco/adam/apple2/atari800-desktop share frontends/gnome/
   display.c) about the sharp filter here: integer CPU prescale + linear
