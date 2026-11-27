@@ -42,7 +42,7 @@ static const char *const commands[] = {
     "help", "step", "over", "out", "run", "stop", "runto", "frame", "break", "bpr",
     "bpw", "bpa", "bpin", "bpout", "bpio", "delete", "enable", "disable", "clear",
     "breaks", "hits", "print", "regs", "set", "mem", "poke", "disasm", "syntax", "hex",
-    "trace", "iolog", "watch", "unwatch", "find", "symbols", "label", "labels",
+    "trace", "profile", "iolog", "watch", "unwatch", "find", "symbols", "label", "labels",
     "map", "io", "ports", NULL,
 };
 
@@ -65,6 +65,7 @@ static const char *help_text =
     "poke <addr> <v...>     write RAM\n"
     "disasm [addr] [n]      | syntax intel|z80 (the mnemonics) | hex h|$|0x|#\n"
     "trace [on|off|clear|n] record / show the last n instructions\n"
+    "profile [on|off|clear|n]  count T-states by address / show the n busiest routines\n"
     "iolog [on|off|clear|n] the last n IN/OUT accesses (on by default)\n"
     "watch [addr|symbol|lo-hi] | unwatch <n|all>   the watch list\n"
     "find [hex] <bytes> | find text <string>   search memory (stopped)\n"
@@ -517,6 +518,22 @@ int pmd85debug_command(pmd85debug *d, const char *command, char *dst, int dstsz)
                 pmd85debug_trace_format(d, &ring[pos], text, sizeof text);
                 out(&buf, "%5u:%5d  %s\n", ring[pos].frame, ring[pos].in_frame, text);
             }
+        }
+    } else if (!strcmp(cmd, "profile")) {
+        char *tok = next_tok(&p);
+        if (tok && !strcmp(tok, "on")) {
+            pmd85debug_profile_enable(d, 1);
+        } else if (tok && !strcmp(tok, "off")) {
+            pmd85debug_profile_enable(d, 0);
+        } else if (tok && !strcmp(tok, "clear")) {
+            pmd85debug_profile_clear(d);
+        } else {
+            static char text[8192];
+            w = 20;
+            if (tok && eval(d, &buf, tok, &w))
+                return buf.len;
+            pmd85debug_profile_report(d, (int)w, text, sizeof text);
+            out(&buf, "%s", text);
         }
     } else if (!strcmp(cmd, "iolog")) {
         char *tok = next_tok(&p);

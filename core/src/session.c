@@ -219,6 +219,14 @@ static void build_config(pmd85session *s, pmd85host_config *c)
     c->volume = pmd85session_get_int(s, "volume", 96);
     if (c->volume < 0) c->volume = 0;
     if (c->volume > 127) c->volume = 127;
+    /* the beeper's and the MIF 85's levels, percent of volume (no GUI yet;
+     * settings.ini: beeper_volume=50, mif85_volume=200) */
+    c->beeper_gain = pmd85session_get_int(s, "beeper_volume", 100);
+    if (c->beeper_gain < 0) c->beeper_gain = 0;
+    if (c->beeper_gain > 400) c->beeper_gain = 400;
+    c->mif85_gain = pmd85session_get_int(s, "mif85_volume", 100);
+    if (c->mif85_gain < 0) c->mif85_gain = 0;
+    if (c->mif85_gain > 400) c->mif85_gain = 400;
 
     if (!pmd85session_module_supported(model, module))
         module = PMD85SESSION_MODULE_NONE;

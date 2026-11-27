@@ -255,6 +255,20 @@ enum { PMD85DEBUG_TRACE_ALL = 0, PMD85DEBUG_TRACE_BRANCHES, PMD85DEBUG_TRACE_RAN
 int  pmd85debug_trace_match(const pmd85debug_trace_entry *e, int filter, uint16_t lo,
                             uint16_t hi);
 
+/* ---- the profiler ----------------------------------------------------------
+ * While engaged and on, the T-states each instruction took (until the next
+ * one starts: an interrupt's acknowledge, and wait states, count to the
+ * instruction before it), summed by its address. A debugger stop costs
+ * nothing (the clock stands). Off by default; clear zeroes the counts. read
+ * copies the 65536 sums into out (NULL: only the total) and returns their
+ * total. report: the n busiest routines (each address counted to the symbol
+ * at or below it), with their share, as text; the length. */
+void     pmd85debug_profile_enable(pmd85debug *d, int on);
+int      pmd85debug_profile_enabled(pmd85debug *d);
+void     pmd85debug_profile_clear(pmd85debug *d);
+uint64_t pmd85debug_profile_read(pmd85debug *d, uint64_t *out);
+int      pmd85debug_profile_report(pmd85debug *d, int n, char *dst, int dstsz);
+
 /* ---- the I/O access log -------------------------------------------------
  * Every IN and OUT while engaged and the log is on (it is on by default),
  * newest first, a ring of 4096. set_ports narrows what it records to the

@@ -110,6 +110,12 @@ struct pmd85debug {
      * reading them never waits for a frame. */
     atomic_int trace_on;
     atomic_int io_log_on;
+    /* The profiler: T-states by address (emulator thread; read under
+     * ring_mtx, so a reader sees whole counts) */
+    atomic_int prof_on;
+    uint64_t *prof;
+    uint64_t prof_t;          /* the clock when prof_pc started */
+    int prof_pc;              /* the instruction running, -1 none yet */
     pthread_mutex_t ring_mtx;
     pmd85debug_trace_entry *ring;
     int ring_head, ring_count;
@@ -747,6 +753,30 @@ static int check_pending_locked(pmd85debug *d, const pmd85host_cpu *c, char *tex
 
 /* ---- the hook -------------------------------------------------------------
  * Emulator thread, before every instruction while engaged. */
+/* No instruction is being timed: the next one recorded starts the count.
+ * For a gap the hook did not see (the debugger released, another machine). */
+static void profile_restart(pmd85debug *d)
+{
+    pthread_mutex_lock(&d->ring_mtx);
+    d->prof_pc = -1;
+    pthread_mutex_unlock(&d->ring_mtx);
+}
+
+/* The instruction before this one ran from prof_t until now. */
+static void profile_record(pmd85debug *d, uint16_t pc)
+{
+    uint64_t now = 0;
+    pmd85host_dbg_clock(&now, NULL, NULL);
+    pthread_mutex_lock(&d->ring_mtx);
+    if (d->prof) {
+        if (d->prof_pc >= 0 && now > d->prof_t)
+            d->prof[d->prof_pc] += now - d->prof_t;
+        d->prof_pc = pc;
+        d->prof_t = now;
+    }
+    pthread_mutex_unlock(&d->ring_mtx);
+}
+
 static void instruction_hook(void *ctx, uint16_t pc_arg)
 {
     pmd85debug *d = ctx;
@@ -768,6 +798,7 @@ static void instruction_hook(void *ctx, uint16_t pc_arg)
         d->machine_seen = machine;
         d->pend_n = 0;
         d->pend_io = 0;
+        profile_restart(d);     /* its clock starts again from 0 */
     }
 
     if (!(d->pend_n || d->pend_io || d->pause_request || d->step_remaining > 0 ||
@@ -860,6 +891,8 @@ static void instruction_hook(void *ctx, uint16_t pc_arg)
     pthread_mutex_unlock(&d->mtx);
 
 decode:
+    if (atomic_load_explicit(&d->prof_on, memory_order_relaxed))
+        profile_record(d, c.pc);
     /* The trace is what ran: recorded on the way out, with any edit made
      * while stopped (PC, registers) already in. */
     if (atomic_load_explicit(&d->trace_on, memory_order_relaxed))
@@ -916,6 +949,7 @@ void pmd85debug_destroy(pmd85debug *d)
     dwtrace_destroy(d->trace);
     free(d->ring);
     free(d->iolog);
+    free(d->prof);
     pthread_mutex_destroy(&d->mtx);
     pthread_cond_destroy(&d->cv);
     pthread_mutex_destroy(&d->ring_mtx);
@@ -982,6 +1016,8 @@ void pmd85debug_set_engaged(pmd85debug *d, int engaged)
     engaged = engaged ? 1 : 0;
     if (!engaged)
         pmd85debug_resume(d);
+    /* while released the hook sees nothing: that time is nobody's */
+    profile_restart(d);
     atomic_store(&d->engaged, engaged);
     /* the hook goes away entirely when released: full speed again */
     pmd85host_set_instr_hook(engaged ? instruction_hook : NULL, engaged ? d : NULL);
@@ -1859,6 +1895,124 @@ int pmd85debug_symbols_filter(pmd85debug *d, const char *text, int *out, int max
 }
 
 /* ---- the trace ------------------------------------------------------------- */
+
+void pmd85debug_profile_enable(pmd85debug *d, int on)
+{
+    if (!d)
+        return;
+    pthread_mutex_lock(&d->ring_mtx);
+    if (on && !d->prof)
+        d->prof = calloc(0x10000, sizeof *d->prof);
+    d->prof_pc = -1;          /* a gap while off is nobody's */
+    pthread_mutex_unlock(&d->ring_mtx);
+    atomic_store(&d->prof_on, on && d->prof ? 1 : 0);
+    bump(d);
+}
+
+int pmd85debug_profile_enabled(pmd85debug *d)
+{
+    return d ? atomic_load(&d->prof_on) : 0;
+}
+
+void pmd85debug_profile_clear(pmd85debug *d)
+{
+    if (!d)
+        return;
+    pthread_mutex_lock(&d->ring_mtx);
+    if (d->prof)
+        memset(d->prof, 0, 0x10000 * sizeof *d->prof);
+    d->prof_pc = -1;
+    pthread_mutex_unlock(&d->ring_mtx);
+}
+
+uint64_t pmd85debug_profile_read(pmd85debug *d, uint64_t *out)
+{
+    uint64_t total = 0;
+    if (!d)
+        return 0;
+    pthread_mutex_lock(&d->ring_mtx);
+    for (int a = 0; a < 0x10000; a++) {
+        uint64_t v = d->prof ? d->prof[a] : 0;
+        if (out)
+            out[a] = v;
+        total += v;
+    }
+    pthread_mutex_unlock(&d->ring_mtx);
+    return total;
+}
+
+typedef struct {
+    uint16_t addr;
+    uint64_t t;
+} prof_row;
+
+static int prof_addr_cmp(const void *left, const void *right)
+{
+    const prof_row *a = left, *b = right;
+    return (int)a->addr - (int)b->addr;
+}
+
+static int prof_time_cmp(const void *left, const void *right)
+{
+    const prof_row *a = left, *b = right;
+    return a->t < b->t ? 1 : a->t > b->t ? -1 : (int)a->addr - (int)b->addr;
+}
+
+int pmd85debug_profile_report(pmd85debug *d, int n, char *dst, int dstsz)
+{
+    uint64_t *by = NULL, total, rest = 0;
+    prof_row *rows = NULL;
+    int nsym, nrows = 0, len = 0, r;
+    if (!d || !dst || dstsz <= 0)
+        return 0;
+    dst[0] = 0;
+    nsym = pmd85symtab_count(d->symtab);
+    by = malloc(0x10000 * sizeof *by);
+    rows = malloc((size_t)(nsym + 1) * sizeof *rows);
+    if (!by || !rows)
+        goto done;
+    total = pmd85debug_profile_read(d, by);
+    if (!total) {
+        len = snprintf(dst, (size_t)dstsz, "the profile is %s and empty\n",
+                       pmd85debug_profile_enabled(d) ? "on" : "off");
+        goto done;
+    }
+    /* the routines, by address; each address counts to the one at or below
+     * it, or (below them all) to none */
+    for (r = 0; r < nsym; r++) {
+        uint16_t a = 0;
+        char name[8];
+        if (pmd85symtab_get(d->symtab, r, &a, name, sizeof name, NULL))
+            rows[nrows++] = (prof_row){ a, 0 };
+    }
+    qsort(rows, (size_t)nrows, sizeof *rows, prof_addr_cmp);
+    for (int a = 0, i = -1; a < 0x10000; a++) {
+        while (i + 1 < nrows && rows[i + 1].addr <= a)
+            i++;
+        if (i >= 0)
+            rows[i].t += by[a];
+        else
+            rest += by[a];
+    }
+    qsort(rows, (size_t)nrows, sizeof *rows, prof_time_cmp);
+    len = snprintf(dst, (size_t)dstsz, "%llu T-states profiled\n", (unsigned long long)total);
+    for (r = 0; r < nrows && r < n && rows[r].t && len < dstsz - 1; r++) {
+        char name[64] = "";
+        pmd85symtab_lookup_addr(d->symtab, rows[r].addr, name, sizeof name);
+        len += snprintf(dst + len, (size_t)(dstsz - len), "%5.1f%%  %s  %s\n",
+                        100.0 * (double)rows[r].t / (double)total,
+                        pmd85hx(d, rows[r].addr, 4), name);
+    }
+    if (rest && len < dstsz - 1)
+        len += snprintf(dst + len, (size_t)(dstsz - len), "%5.1f%%  (below every symbol)\n",
+                        100.0 * (double)rest / (double)total);
+    if (len >= dstsz)
+        len = dstsz - 1;
+done:
+    free(by);
+    free(rows);
+    return len;
+}
 
 void pmd85debug_trace_enable(pmd85debug *d, int on)
 {

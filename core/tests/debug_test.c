@@ -427,6 +427,34 @@ int main(void)
        pmd85session_get_int(s, "debugger_hex", -1) == I8080_HEX_HASH);
     cmd(d, "hex h");
 
+    /* ---- the profiler: two frames' T-states, mostly the JMP #010D loop;
+     * the time released (no hook) is nobody's ---- */
+    {
+        const uint64_t frame_t = 40960;     /* 2.048 MHz / 50 Hz */
+        uint64_t total;
+        restart_prog(d);
+        pmd85debug_profile_clear(d);
+        pmd85debug_profile_enable(d, 1);
+        was = pmd85debug_stop_serial(d);
+        pmd85debug_run_frames(d, 2);
+        ok("profile: run 2 frames", wait_stop(d, was));
+        total = pmd85debug_profile_read(d, NULL);
+        ok("profile: about two frames", total > frame_t && total <= 3 * frame_t);
+        ok("prompt: profile", strstr(cmd(d, "profile 5"), "T-states profiled") != NULL);
+        pmd85debug_set_engaged(d, 0);
+        nap_ms(400);                        /* ~20 frames, unseen */
+        pmd85debug_set_engaged(d, 1);
+        /* a frame more: the first instruction after the release is where
+         * the gap would land */
+        was = pmd85debug_stop_serial(d);
+        pmd85debug_run_frames(d, 1);
+        ok("profile: a frame after a release", wait_stop(d, was));
+        total = pmd85debug_profile_read(d, NULL);
+        ok("profile: the released time not counted", total <= 5 * frame_t);
+        pmd85debug_profile_enable(d, 0);
+        pmd85debug_profile_clear(d);
+    }
+
     /* ---- release, then a stop while paused must not hang ---- */
     pmd85debug_set_engaged(d, 0);
     nap_ms(100);

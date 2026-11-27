@@ -124,6 +124,15 @@ else()
   target_link_libraries(pmd85session PUBLIC dl m)
 endif()
 
+# ---- tools -----------------------------------------------------------------------
+# pmd85-headless: a windowless machine for scripted runs (rigs, profiling).
+
+add_executable(pmd85-headless tools/pmd85_headless.c)
+target_link_libraries(pmd85-headless pmd85session)
+target_compile_options(pmd85-headless PRIVATE -Wall -Wextra)
+target_compile_definitions(pmd85-headless PRIVATE _GNU_SOURCE
+  PMD85_DEV_FUJINET_OUT="${CMAKE_SOURCE_DIR}/tools/fujinet/work/out")
+
 # ---- tests ---------------------------------------------------------------------
 # Boot-dependent tests skip (77) rather than fail when they cannot boot.
 

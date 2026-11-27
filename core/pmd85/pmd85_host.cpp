@@ -300,6 +300,8 @@ void pmd85host_config_defaults(pmd85host_config *c)
     c->attr[2] = BLUE;
     c->attr[3] = FUCHSIA;
     c->volume = 96;
+    c->beeper_gain = 100;
+    c->mif85_gain = 100;
     c->exchange_zy = 1;
     c->numpad = 1;
     c->mato_ctrl = 1;
@@ -328,7 +330,9 @@ void pmd85host_set_instr_hook(Pmd85InstrHook hook, void *ctx)
 class PmdMixer
 {
 public:
-    explicit PmdMixer(int volume) : mif85(false) { SetVolume(volume); Clear(); }
+    PmdMixer(int volume, int beeperGain, int mifGain)
+        : beepGain(beeperGain), saaGain(mifGain), mif85(false)
+    { SetVolume(volume); Clear(); }
 
     void SetVolume(int vol)
     {
@@ -344,6 +348,7 @@ public:
 
     void Clear()
     {
+        saaIn[0] = saaIn[1] = saaOut[0] = saaOut[1] = 0;
         for (int c = 0; c < AUDIO_BEEP_CHANNELS; c++) {
             memset(&ch[c], 0, sizeof ch[c]);
         }
@@ -387,11 +392,22 @@ public:
 
         for (int i = 0; i < SAMPS_PER_CPU_FRAME; i++) {
             /* SDL_MixAudioFormat scales by volume/128 */
-            int beep = (ch[0].buf[i] + ch[1].buf[i]) * totalVolume / 128;
+            int beep = (ch[0].buf[i] + ch[1].buf[i]) * totalVolume * beepGain / 12800;
             int l = beep, r = beep;
             if (haveSaa) {
-                l += ((int)saa[i * 2] - 128) * totalVolume / 128;
-                r += ((int)saa[i * 2 + 1] - 128) * totalVolume / 128;
+                /* The SAA1099's output only rises from 0 (0x80 here); the
+                 * MIF 85's jack is AC-coupled, so its DC goes, as a ~7 Hz
+                 * high-pass (Q8 sample, pole 0.999), which also gives a
+                 * raised mif85_gain the headroom on both sides. */
+                int s[2];
+                for (int k = 0; k < 2; k++) {
+                    int x = ((int)saa[i * 2 + k] - 128) << 8;
+                    saaOut[k] = x - saaIn[k] + (int)((long long)saaOut[k] * 1023 / 1024);
+                    saaIn[k] = x;
+                    s[k] = (int)((long long)saaOut[k] * totalVolume * saaGain / (12800LL << 8));
+                }
+                l += s[0];
+                r += s[1];
             }
             if (l > 127) l = 127;
             if (l < -128) l = -128;
@@ -422,6 +438,8 @@ private:
 
     Channel ch[AUDIO_BEEP_CHANNELS];
     int totalVolume, channelVolume, channelFadeout;
+    int beepGain, saaGain;      /* percent */
+    int saaIn[2], saaOut[2];    /* the DC blocker, Q8 */
     bool mif85;
 };
 
@@ -534,7 +552,7 @@ PmdMachine::PmdMachine(const pmd85host_config &c)
     : cfg(c), model((TComputerModel)c.model), cpu(nullptr), memory(nullptr),
       systemPIO(nullptr), ifTimer(nullptr), ifTape(nullptr), ifGpio(nullptr),
       mif85(nullptr), mouse(nullptr), saa(nullptr), pmd32(nullptr), romModule(nullptr), megaModule(nullptr),
-      becker(nullptr), joystick(nullptr), mixer(c.volume), width384(false),
+      becker(nullptr), joystick(nullptr), mixer(c.volume, c.beeper_gain, c.mif85_gain), width384(false),
       blinkState(false), blinkFrames(0), frames(0), built(false),
       blinkingEnabled(false)
 {

@@ -1,0 +1,603 @@
+/*
+ * pmd85-headless: a PMD 85 with no window, for scripted runs of a program
+ * (rigs, profiling, soak tests). The machine runs in real time, with its own
+ * in-process FujiNet on the Becker port (as the app's, on ports of its own),
+ * so a networked program sees the network as it would in the app.
+ *
+ *   pmd85-headless [options] [events]
+ *
+ *   --model 1|2|2A|3       the machine (2A)
+ *   --colors bw|green|rgbm|colorace  the display (bw)
+ *   --mif85                the MIF 85 music interface fitted (SAA1099, ports ECh-EFh)
+ *   --load FILE[@ADDR]     a raw image into RAM at ADDR (hex, 0000), once the
+ *                          monitor is up; several may be given
+ *   --pc ADDR [--sp ADDR]  where it starts (the first --load's address)
+ *   --symbols FILE         a z88dk .map / EQU listing for the debugger
+ *   --frames N             run N frames (20 ms each) after the start (500)
+ *   --no-fujinet           no FujiNet (the Becker port stays down)
+ *   --fujinet HOST:PORT    an external FujiNet instead of the in-process one
+ *   --fujinet-log FILE     the in-process FujiNet's log, at the end
+ *   --set KEY=VALUE        a setting (settings.ini's), before the start:
+ *                          "beeper_volume=50", "mif85_volume=200"
+ *   --wav FILE             the sound, from the start to the end, as a WAV
+ *                          (44100 Hz, stereo, 16-bit)
+ *
+ * Events, at a frame counted from the program's start:
+ *
+ *   --key F:KEY[:HOLD]     press KEY for HOLD frames (3): a character, or
+ *                          LEFT RIGHT UP DOWN SPACE EOL (Return) DEL (BackSpace)
+ *                          HOME END F1..F12 (the PMD's K0..K11)
+ *   --type F:TEXT          type TEXT, a key each 6 frames
+ *   --shot F:FILE          the screen as a PPM (P6, 288x256 or 384x256)
+ *   --cmd F:COMMAND        a debugger console command (the machine paused
+ *                          for it), its output on stdout: "mem _counter 4",
+ *                          "regs", "profile 30"...
+ *   --profile F            from frame F, count T-states by address (the
+ *                          debugger's profiler); --cmd "profile N" shows them,
+ *                          and the report is printed at the end
+ *   --trace-out F:FILE     the debugger's instruction trace (on from the
+ *                          start: the last 65536 instructions) as text,
+ *                          oldest first: "T-STATES PC" (decimal, hex)
+ *   --profile-out FILE     at the end, the raw profile: "ADDR T-STATES" (hex,
+ *                          decimal) for every address that ran
+ *
+ * Exits 0, or 1 with a message when the machine or FujiNet does not start.
+ *
+ * Copyright (C) 2026 FujiNet Go contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <pthread.h>
+
+#include "pmd85debug.h"
+#include "pmd85session.h"
+
+#ifndef PMD85_DEV_FUJINET_OUT
+#define PMD85_DEV_FUJINET_OUT ""
+#endif
+
+enum { EV_KEY_UP, EV_KEY_DOWN, EV_SHOT, EV_CMD, EV_PROFILE, EV_TRACE };
+
+typedef struct {
+    long frame;
+    int kind;
+    int order;              /* on the command line: ties keep it */
+    uint32_t keysym, unicode;
+    char *text;
+} event;
+
+static event *evs;
+static int nev, cap;
+
+static void add_ev(long frame, int kind, uint32_t keysym, uint32_t unicode, const char *text)
+{
+    if (nev == cap) {
+        cap = cap ? cap * 2 : 64;
+        evs = realloc(evs, (size_t)cap * sizeof *evs);
+        if (!evs) { perror("realloc"); exit(1); }
+    }
+    evs[nev] = (event){ frame, kind, nev, keysym, unicode, text ? strdup(text) : NULL };
+    nev++;
+}
+
+static int ev_cmp(const void *left, const void *right)
+{
+    const event *a = left, *b = right;
+    if (a->frame != b->frame)
+        return a->frame < b->frame ? -1 : 1;
+    if (a->kind != b->kind)     /* a release before a press at the same frame, */
+        return a->kind - b->kind;
+    return a->order - b->order; /* else as given (qsort is not stable) */
+}
+
+static void die(const char *fmt, const char *arg);
+
+/* the session may change directory: every path absolute first */
+static const char *abs_path(const char *p)
+{
+    char cwd[1024], *r;
+    if (p[0] == '/')
+        return p;
+    if (!getcwd(cwd, sizeof cwd) || !(r = malloc(strlen(cwd) + strlen(p) + 2)))
+        return p;
+    sprintf(r, "%s/%s", cwd, p);
+    return r;
+}
+
+static void die(const char *fmt, const char *arg)
+{
+    fprintf(stderr, "pmd85-headless: ");
+    fprintf(stderr, fmt, arg);
+    fputc('\n', stderr);
+    exit(1);
+}
+
+static void nap_ms(int ms)
+{
+    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
+    nanosleep(&ts, NULL);
+}
+
+/* "LEFT", "F3", "a" -> an X keysym and its unicode; 0 if unknown */
+static int keysym_of(const char *name, uint32_t *sym, uint32_t *uni)
+{
+    static const struct { const char *name; uint32_t sym; } named[] = {
+        { "LEFT", 0xFF51 }, { "UP", 0xFF52 }, { "RIGHT", 0xFF53 }, { "DOWN", 0xFF54 },
+        { "SPACE", 0x20 }, { "EOL", 0xFF0D }, { "RETURN", 0xFF0D }, { "ENTER", 0xFF0D },
+        { "DEL", 0xFF08 }, { "BACKSPACE", 0xFF08 }, { "HOME", 0xFF50 }, { "END", 0xFF57 },
+        { "INSERT", 0xFF63 }, { "ESC", 0xFF1B },
+    };
+    *uni = 0;
+    for (size_t i = 0; i < sizeof named / sizeof named[0]; i++)
+        if (!strcasecmp(name, named[i].name)) {
+            *sym = named[i].sym;
+            *uni = named[i].sym < 0x100 ? named[i].sym : 0;
+            return 1;
+        }
+    if ((name[0] == 'F' || name[0] == 'f') && name[1] >= '1' && name[1] <= '9') {
+        int n = atoi(name + 1);
+        if (n >= 1 && n <= 12) {
+            *sym = 0xFFBE + (uint32_t)(n - 1);
+            return 1;
+        }
+    }
+    if (name[0] && !name[1] && (unsigned char)name[0] >= 0x20 && (unsigned char)name[0] < 0x7F) {
+        char c = name[0];
+        if (c >= 'A' && c <= 'Z')
+            c = (char)(c - 'A' + 'a');   /* the key, not the shifted character */
+        *sym = (uint32_t)(unsigned char)c;
+        *uni = *sym;
+        return 1;
+    }
+    return 0;
+}
+
+/* "F:REST": the frame, and REST */
+static long frame_arg(const char *arg, const char **rest)
+{
+    char *end;
+    long f = strtol(arg, &end, 10);
+    if (end == arg || *end != ':' || f < 0)
+        die("expected FRAME:... in \"%s\"", arg);
+    *rest = end + 1;
+    return f;
+}
+
+static void add_key(long frame, const char *name, long hold)
+{
+    uint32_t sym, uni;
+    if (!keysym_of(name, &sym, &uni))
+        die("unknown key \"%s\"", name);
+    add_ev(frame, EV_KEY_DOWN, sym, uni, NULL);
+    add_ev(frame + (hold > 0 ? hold : 1), EV_KEY_UP, sym, uni, NULL);
+}
+
+static int free_port(int from, int to)
+{
+    for (int p = from; p < to; p++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0), ok;
+        struct sockaddr_in a;
+        if (fd < 0)
+            return 0;
+        memset(&a, 0, sizeof a);
+        a.sin_family = AF_INET;
+        a.sin_port = htons((uint16_t)p);
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        ok = bind(fd, (struct sockaddr *)&a, sizeof a) == 0;
+        close(fd);
+        if (ok)
+            return p;
+    }
+    return 0;
+}
+
+static int wait_stop(pmd85debug *d, uint64_t was)
+{
+    pmd85debug_stop st;
+    for (int i = 0; i < 500; i++) {
+        pmd85debug_stop_snapshot(d, &st);
+        if (st.paused && st.serial != was)
+            return 1;
+        nap_ms(2);
+    }
+    return 0;
+}
+
+static int pause_machine(pmd85debug *d)
+{
+    uint64_t was = pmd85debug_stop_serial(d);
+    pmd85debug_pause(d);
+    return wait_stop(d, was);
+}
+
+static uint32_t fb[PMD85SESSION_FB_MAX_WIDTH * PMD85SESSION_FB_MAX_HEIGHT];
+
+static void shot(pmd85session *s, const char *path)
+{
+    uint64_t serial = 0;
+    int w = 0, h = 0;
+    FILE *f;
+    if (!pmd85session_copy_frame(s, fb, &serial, &w, &h) || !(f = fopen(path, "wb"))) {
+        fprintf(stderr, "pmd85-headless: no screenshot %s\n", path);
+        return;
+    }
+    fprintf(f, "P6 %d %d 255\n", w, h);
+    for (int i = 0; i < w * h; i++) {
+        unsigned char c[3] = { (unsigned char)(fb[i] >> 16), (unsigned char)(fb[i] >> 8),
+                               (unsigned char)fb[i] };
+        fwrite(c, 1, 3, f);
+    }
+    fclose(f);
+}
+
+typedef struct {
+    const char *path;
+    uint16_t at;
+} load;
+
+/* --wav: a thread draining the mixer's ring into a WAV, its header's sizes
+ * filled in at the end */
+static FILE *wav_f;
+static volatile int wav_on;
+static uint32_t wav_bytes;
+
+static void wav_header(FILE *f, uint32_t n)
+{
+    uint8_t h[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E',
+                      'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0,
+                      0x44, 0xAC, 0, 0, 0x10, 0xB1, 2, 0, 4, 0, 16, 0,
+                      'd', 'a', 't', 'a', 0, 0, 0, 0 };
+    uint32_t r = n + 36;
+    for (int k = 0; k < 4; k++) {
+        h[4 + k] = (uint8_t)(r >> (8 * k));
+        h[40 + k] = (uint8_t)(n >> (8 * k));
+    }
+    fseek(f, 0, SEEK_SET);
+    fwrite(h, 1, sizeof h, f);
+}
+
+static void *wav_thread(void *arg)
+{
+    pmd85session *s = arg;
+    int16_t buf[882 * 2];
+    while (wav_on) {
+        pmd85session_render_audio(s, buf, 882 * 2);
+        fwrite(buf, sizeof buf[0], 882 * 2, wav_f);     /* (a little-endian host) */
+        wav_bytes += sizeof buf;
+    }
+    return NULL;
+}
+
+int main(int argc, char **argv)
+{
+    const char *sets[16], *wav = NULL;
+    int nset = 0;
+    pthread_t wav_tid;
+    static char outbuf[64 * 1024];
+    char dir[] = "/tmp/pmd85-headless-XXXXXX", cfg[64], data[64], lib[1200];
+    const char *symbols = NULL, *fn_addr = NULL, *fn_log = NULL, *prof_out = NULL;
+    long frames = 500, pc = -1, sp = -1;
+    int colors = PMD85SESSION_COLOR_BW;
+    int model = PMD85SESSION_MODEL_2A, fujinet = 1, nload = 0, profiling = 0, tracing = 0, mif85 = 0;
+    load loads[8];
+    pmd85session_paths paths;
+    pmd85session_start_opts opts;
+    pmd85session *s;
+    pmd85debug *d;
+
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL, *rest;
+#define NEED() do { if (!v) die("%s wants a value", a); i++; } while (0)
+        if (!strcmp(a, "--model")) {
+            NEED();
+            model = !strcmp(v, "1") ? PMD85SESSION_MODEL_1 : !strcmp(v, "2") ? PMD85SESSION_MODEL_2
+                  : !strcasecmp(v, "2A") ? PMD85SESSION_MODEL_2A : !strcmp(v, "3") ? PMD85SESSION_MODEL_3
+                  : -1;
+            if (model < 0)
+                die("unknown model %s", v);
+        } else if (!strcmp(a, "--load")) {
+            const char *at;
+            NEED();
+            if (nload == 8)
+                die("%s: too many", a);
+            at = strchr(v, '@');
+            loads[nload].path = abs_path(at ? strndup(v, (size_t)(at - v)) : v);
+            loads[nload].at = at ? (uint16_t)strtol(at + 1, NULL, 16) : 0;
+            nload++;
+        } else if (!strcmp(a, "--pc")) {
+            NEED();
+            pc = strtol(v, NULL, 16);
+        } else if (!strcmp(a, "--sp")) {
+            NEED();
+            sp = strtol(v, NULL, 16);
+        } else if (!strcmp(a, "--symbols")) {
+            NEED();
+            symbols = abs_path(v);
+        } else if (!strcmp(a, "--frames")) {
+            NEED();
+            frames = atol(v);
+        } else if (!strcmp(a, "--colors") && i + 1 < argc) {
+            const char *v = argv[++i];
+            colors = !strcmp(v, "green") ? PMD85SESSION_COLOR_GREEN : !strcmp(v, "rgbm") ? PMD85SESSION_COLOR_RGBM
+                   : !strcmp(v, "colorace") ? PMD85SESSION_COLOR_COLORACE : PMD85SESSION_COLOR_BW;
+        } else if (!strcmp(a, "--mif85")) {
+            mif85 = 1;
+        } else if (!strcmp(a, "--set")) {
+            NEED();
+            if (nset < 16 && strchr(v, '='))
+                sets[nset++] = v;
+        } else if (!strcmp(a, "--wav")) {
+            NEED();
+            wav = v;
+        } else if (!strcmp(a, "--no-fujinet")) {
+            fujinet = 0;
+        } else if (!strcmp(a, "--fujinet")) {
+            NEED();
+            fn_addr = v;
+        } else if (!strcmp(a, "--fujinet-log")) {
+            NEED();
+            fn_log = abs_path(v);
+        } else if (!strcmp(a, "--key")) {
+            long f, hold = 3;
+            char name[32], *colon;
+            NEED();
+            f = frame_arg(v, &rest);
+            snprintf(name, sizeof name, "%s", rest);
+            /* "F::" is the ':' key; "F:K:HOLD" holds K */
+            colon = strchr(name + 1, ':');
+            if (colon) {
+                *colon = 0;
+                hold = atol(colon + 1);
+            }
+            add_key(f, name, hold);
+        } else if (!strcmp(a, "--type")) {
+            long f;
+            NEED();
+            f = frame_arg(v, &rest);
+            for (; *rest; rest++, f += 6) {
+                char k[2] = { *rest, 0 };
+                add_key(f, *rest == ' ' ? "SPACE" : k, 3);
+            }
+        } else if (!strcmp(a, "--shot")) {
+            NEED();
+            {
+                long f = frame_arg(v, &rest);
+                add_ev(f, EV_SHOT, 0, 0, abs_path(rest));
+            }
+        } else if (!strcmp(a, "--cmd")) {
+            NEED();
+            {
+                long f = frame_arg(v, &rest);
+                add_ev(f, EV_CMD, 0, 0, rest);
+            }
+        } else if (!strcmp(a, "--profile")) {
+            NEED();
+            add_ev(atol(v), EV_PROFILE, 0, 0, NULL);
+            profiling = 1;
+        } else if (!strcmp(a, "--trace-out")) {
+            NEED();
+            {
+                long f = frame_arg(v, &rest);
+                add_ev(f, EV_TRACE, 0, 0, abs_path(rest));
+                tracing = 1;
+            }
+        } else if (!strcmp(a, "--profile-out")) {
+            NEED();
+            prof_out = abs_path(v);
+        } else if (!strcmp(a, "-h") || !strcmp(a, "--help")) {
+            printf("see the head of core/tools/pmd85_headless.c\n");
+            return 0;
+        } else {
+            die("unknown option %s", a);
+        }
+    }
+    if (!nload)
+        die("%s", "nothing to run: --load FILE");
+    if (pc < 0)
+        pc = loads[0].at;
+    qsort(evs, (size_t)nev, sizeof *evs, ev_cmp);
+
+    if (!mkdtemp(dir))
+        die("mkdtemp: %s", strerror(errno));
+    snprintf(cfg, sizeof cfg, "%s/config", dir);
+    snprintf(data, sizeof data, "%s/data", dir);
+    memset(&paths, 0, sizeof paths);
+    paths.config_dir = cfg;
+    paths.data_dir = data;
+    paths.fujinet_lib = "";
+    if (fujinet && !fn_addr) {
+        FILE *f;
+        snprintf(lib, sizeof lib, "%s/libfujinet.so", PMD85_DEV_FUJINET_OUT);
+        if (!(f = fopen(lib, "rb")))
+            die("no FujiNet runtime built in %s (or --no-fujinet)", PMD85_DEV_FUJINET_OUT);
+        fclose(f);
+        paths.fujinet_lib = lib;
+        paths.fujinet_runtime_src = PMD85_DEV_FUJINET_OUT;
+        /* ports of its own: the app may be running with the defaults */
+        {
+            static char env1[40], env2[64];
+            int bp = free_port(65405, 65500), wp = free_port(64100, 64200);
+            if (!bp || !wp)
+                die("%s", "no free ports for FujiNet");
+            snprintf(env1, sizeof env1, "PMD85_BECKER_PORT=%d", bp);
+            snprintf(env2, sizeof env2, "FUJINET_WEBUI_BIND=127.0.0.1:%d", wp);
+            putenv(env1);
+            putenv(env2);
+        }
+    }
+
+    s = pmd85session_new(&paths);
+    if (!s)
+        die("%s", "no session");
+    for (int k = 0; k < nset; k++) {
+        char key[64];
+        const char *eq = strchr(sets[k], '=');
+        snprintf(key, sizeof key, "%.*s", (int)(eq - sets[k]), sets[k]);
+        pmd85session_set_str(s, key, eq + 1);
+    }
+    pmd85session_default_opts(s, &opts);
+    opts.model = model;
+    opts.color_profile = colors;
+    opts.mif85 = mif85;
+    opts.module = PMD85SESSION_MODULE_NONE;     /* the bare monitor */
+    opts.enable_audio = 0;
+    opts.enable_gamepad = 0;
+    opts.enable_fujinet = fujinet;
+    if (fn_addr) {
+        opts.external_fujinet = 1;
+        snprintf(opts.fujinet_addr, sizeof opts.fujinet_addr, "%s", fn_addr);
+    }
+    if (pmd85session_start(s, &opts) != 0)
+        die("start: %s", pmd85session_last_error(s));
+    if (fujinet) {
+        int linked = 0;
+        for (int i = 0; i < 100 && !linked; i++) {
+            linked = pmd85session_fujinet_link(s);
+            if (!linked)
+                nap_ms(100);
+        }
+        if (!linked)
+            die("the Becker port never linked to FujiNet on %s", pmd85session_becker_endpoint(s));
+    }
+    /* the monitor up (and its RAM test done) */
+    while (pmd85session_frame_count(s) < 75)
+        nap_ms(10);
+
+    d = pmd85session_debugger(s);
+    pmd85debug_set_engaged(d, 1);
+    if (symbols && !pmd85debug_symbols_load(d, symbols))
+        fprintf(stderr, "pmd85-headless: no symbols from %s\n", symbols);
+    if (!pause_machine(d))
+        die("%s", "the machine did not stop for the load");
+    for (int i = 0; i < nload; i++) {
+        static uint8_t img[0x10000];
+        FILE *f = fopen(loads[i].path, "rb");
+        size_t n;
+        if (!f)
+            die("cannot open %s", loads[i].path);
+        n = fread(img, 1, sizeof img - loads[i].at, f);
+        fclose(f);
+        if (pmd85debug_mem_write(d, PMD85DEBUG_SPACE_CPU, loads[i].at, img, (int)n) != (int)n)
+            die("%s did not go into RAM", loads[i].path);
+    }
+    pmd85debug_regs_set(d, PMD85DEBUG_REG_PC, (unsigned)pc);
+    if (tracing)
+        pmd85debug_trace_enable(d, 1);
+    if (sp >= 0)
+        pmd85debug_regs_set(d, PMD85DEBUG_REG_SP, (unsigned)sp);
+    {
+        /* both: frames dropped while booting are not the program's */
+        uint64_t start = pmd85session_frame_count(s) + pmd85session_frames_dropped(s), now;
+        int next = 0;
+        if (wav) {
+            static const uint8_t none[44];
+            wav_f = fopen(wav, "wb");
+            if (!wav_f)
+                die("cannot write %s", wav);
+            fwrite(none, 1, sizeof none, wav_f);
+            wav_on = 1;
+            pthread_create(&wav_tid, NULL, wav_thread, s);
+        }
+        pmd85debug_resume(d);
+        for (;;) {
+            now = pmd85session_frame_count(s) + pmd85session_frames_dropped(s) - start;
+            while (next < nev && evs[next].frame <= (long)now) {
+                event *e = &evs[next++];
+                switch (e->kind) {
+                case EV_KEY_DOWN:
+                case EV_KEY_UP:
+                    pmd85session_key(s, e->kind == EV_KEY_DOWN, e->keysym, e->unicode, 0, 0);
+                    break;
+                case EV_SHOT:
+                    shot(s, e->text);
+                    break;
+                case EV_PROFILE:
+                    pmd85debug_profile_clear(d);
+                    pmd85debug_profile_enable(d, 1);
+                    break;
+                case EV_TRACE:
+                    if (pause_machine(d)) {
+                        static pmd85debug_trace_entry ring[65536];
+                        int n = pmd85debug_trace_read(d, ring, 65536);
+                        FILE *f = fopen(e->text, "w");
+                        if (f) {
+                            for (int k = n - 1; k >= 0; k--)
+                                fprintf(f, "%llu %04X\n", (unsigned long long)ring[k].tstates, ring[k].pc);
+                            fclose(f);
+                        }
+                        pmd85debug_resume(d);
+                    }
+                    break;
+                case EV_CMD:
+                    if (pause_machine(d)) {
+                        pmd85debug_command(d, e->text, outbuf, sizeof outbuf);
+                        printf("[%ld] (machine frame %llu, %llu dropped) %s\n%s", e->frame,
+                               (unsigned long long)pmd85session_frame_count(s),
+                               (unsigned long long)pmd85session_frames_dropped(s), e->text, outbuf);
+                        fflush(stdout);
+                        pmd85debug_resume(d);
+                    }
+                    break;
+                }
+            }
+            if ((long)now >= frames || !pmd85session_is_running(s))
+                break;
+            nap_ms(2);
+        }
+    }
+    if (profiling && pause_machine(d)) {
+        pmd85debug_profile_report(d, 40, outbuf, sizeof outbuf);
+        printf("[end] profile\n%s", outbuf);
+        if (prof_out) {
+            static uint64_t by[0x10000];
+            FILE *f = fopen(prof_out, "w");
+            pmd85debug_profile_read(d, by);
+            if (f) {
+                for (int a = 0; a < 0x10000; a++)
+                    if (by[a])
+                        fprintf(f, "%04X %llu\n", a, (unsigned long long)by[a]);
+                fclose(f);
+            }
+        }
+    }
+    if (wav_f) {
+        wav_on = 0;
+        pthread_join(wav_tid, NULL);
+        wav_header(wav_f, wav_bytes);
+        fclose(wav_f);
+    }
+    if (fn_log) {
+        static char log[1024 * 1024];
+        int n = pmd85session_fujinet_copy_log(s, log, sizeof log);
+        FILE *f = fopen(fn_log, "wb");
+        if (f) {
+            if (n > 0)
+                fwrite(log, 1, (size_t)n, f);
+            fclose(f);
+        }
+    }
+    /* No pmd85session_free: FujiNet's bus shutdown crashes deleting an N:
+     * device whose TCP socket is open (~NetworkProtocol, fujinet-firmware),
+     * which a networked program leaves behind. The process ends instead. */
+    {
+        char rm[128];
+        snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
+        if (system(rm) != 0)
+            fprintf(stderr, "pmd85-headless: %s left behind\n", dir);
+    }
+    fflush(stdout);
+    fflush(stderr);
+    (void)s;
+    _exit(0);
+}

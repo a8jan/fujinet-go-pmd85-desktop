@@ -176,6 +176,20 @@ Next
   held in the machine, and GPMD85 blanks the PMD keyboard while either is.
 - (done) The session test waits for machine time (frames), not wall time:
   a stalled CI host drops frames.
+- (done) Debugger profiler (pmd85debug_profile_*, console "profile
+  [on|off|clear|n]"): T-states summed by the address that took them (to
+  the next instruction's start), a report by the symbol at or below. Not
+  yet in the GNOME window (a Profile tab: the report, live, with clear).
+- (done) pmd85-headless (core/tools/pmd85_headless.c): no window, real
+  time, its own in-process FujiNet on free ports; --load a raw image,
+  scripted --key/--type, --shot (PPM), --cmd (a console command, the
+  machine paused), --profile / --profile-out. Used by FujiBlast's
+  tools/pmd85/arena.py. It ends with _exit, not pmd85session_free: see the
+  next item.
+- Upstream (fujinet-firmware): systemBus::shutdown() with an N: device
+  whose TCP socket is open crashes in ~NetworkProtocol (SIGSEGV, the
+  fujinet-svc thread; seen quitting with FujiBlast connected). The app's
+  quit and FujiNet restart can hit it too.
 - Then KDE and Windows.
 - CI: linux.yml (Arch container: GTK 4.16) and macos.yml (hosted macos-15,
   arm64; static SDL3 and OpenSSL, ad-hoc signed .app zip as an artifact).

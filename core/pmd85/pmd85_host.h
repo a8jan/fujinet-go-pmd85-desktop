@@ -109,6 +109,8 @@ typedef struct pmd85host_config {
     int attr[4];          /* CP_COLOR: TColor index for attribute 00/01/10/11 */
 
     int volume;           /* 0..127 */
+    int beeper_gain;      /* the beeper and tape against volume, percent */
+    int mif85_gain;       /* the MIF 85 against volume, percent */
     int exchange_zy;      /* swap Z and Y (Czech/Slovak keyboards) */
     int numpad;           /* map the numeric keypad */
     int mato_ctrl;        /* Mato: extended control-key mapping */
