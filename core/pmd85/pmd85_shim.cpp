@@ -1,6 +1,7 @@
 /*
  * The one function the SDL stand-in (tools/gpmd85/support/shim/SDL.h)
- * declares rather than defines, plus the path globals GPMD85Emulator's
+ * declares rather than defines (SDL_GetTicks, renamed there to
+ * pmd85_shim_ticks so it cannot clash with the real SDL3's), plus the path globals GPMD85Emulator's
  * CommonUtils expects its main() to have set.
  *
  * Copyright (C) 2026 FujiNet Go contributors
@@ -11,7 +12,7 @@
 
 #include "CommonUtils.h"
 
-extern "C" Uint32 SDL_GetTicks(void)
+Uint32 SDL_GetTicks(void)
 {
     using namespace std::chrono;
     static const steady_clock::time_point t0 = steady_clock::now();

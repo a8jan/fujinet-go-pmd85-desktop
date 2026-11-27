@@ -55,7 +55,10 @@ typedef struct SDL_Renderer SDL_Renderer;
 typedef void *SDL_GLContext;
 
 /* Milliseconds since the host started (pmd85_shim.cpp). Only used by
- * CommonUtils' temp-file naming. */
+ * CommonUtils' temp-file naming. Under a name of its own: the app also links
+ * the real SDL3, and statically linked (the release packages) its
+ * SDL_GetTicks would be defined twice. */
+#define SDL_GetTicks pmd85_shim_ticks
 Uint32 SDL_GetTicks(void);
 
 /* globals.h's error() calls this before exit(); in-process there is nothing
