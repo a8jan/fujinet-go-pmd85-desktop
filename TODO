@@ -211,7 +211,13 @@ Next
   (done) CPack: .deb, .rpm, .tar.gz per frontend (packages.yml: Ubuntu
   26.04, static SDL3, the .deb installed and its libraries resolved; the
   packages need GTK 4.16, so a distro that new).
-  Next: release.yml (calls packages.yml), README, screenshots.
+  (done) release.yml: on a v* tag, check-version (the tag is project()
+  VERSION, the metainfo still a template), then packages.yml, flatpak.yml
+  and macos.yml called as they are, and a draft release with the .deb,
+  .rpm, .tar.gz, the flatpak and the macOS arm64 zip (ad hoc signed, not
+  notarized). Run by hand: a dry run, no release. Before tagging: the
+  metainfo release's date and notes.
+  Next: README, screenshots.
 - Upstream: tell the family's display-widget author (Thomas Cherryhomes,
   fujinet-go-coco/adam/apple2/atari800-desktop share frontends/gnome/
   display.c) about the sharp filter here: integer CPU prescale + linear

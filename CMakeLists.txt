@@ -146,6 +146,9 @@ if(UNIX AND NOT APPLE)
   set(CPACK_RPM_PACKAGE_URL "${CPACK_PACKAGE_HOMEPAGE_URL}")
   # fujinet-go-pmd85-gnome-0.1.0-1.x86_64.rpm
   set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+  # fujinet-go-pmd85-gnome-0.1.0-linux-x86_64.tar.gz (not CPack's "-Linux")
+  set(CPACK_ARCHIVE_FILE_NAME
+      "${CPACK_PACKAGE_NAME}-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR}")
 endif()
 
 include(CPack)

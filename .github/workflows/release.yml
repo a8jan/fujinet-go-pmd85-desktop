@@ -1,0 +1,121 @@
+name: Release
+
+# A release: on a `v*` tag, every artifact this repository publishes is built
+# and tested by the same workflows that run on each push, and attached to a
+# draft GitHub Release:
+#
+#   packages.yml   fujinet-go-pmd85-gnome .deb, .rpm and .tar.gz (Ubuntu
+#                  26.04, static SDL3; they need GTK 4.16, so a distro that
+#                  new)
+#   flatpak.yml    the GNOME flatpak as one installable file (runs anywhere
+#                  with flatpak)
+#   macos.yml      the macOS app, arm64 (Apple Silicon), zipped. Signed ad
+#                  hoc only, not notarized: macOS asks before its first
+#                  launch (right-click > Open).
+#
+# Run by hand (workflow_dispatch) it is a dry run: everything is built and
+# tested and kept as the run's artifacts, and no release is made.
+#
+# The version is declared in the tree (project() VERSION in CMakeLists.txt),
+# not taken from the tag, so a build's About box can never disagree with the
+# download it came from; check-version enforces that. The release's DATE and
+# notes in the metainfo still want a human before tagging.
+#
+# After fujinet-go-atari800-desktop's release.yml, on GitHub-hosted runners,
+# reusing the push workflows instead of repeating their steps.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag must match the version declared in the tree
+        id: v
+        run: |
+          version=$(sed -n 's/^project([^)]*VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt)
+          echo "CMakeLists.txt version: $version"
+          test -n "$version" || { echo "::error::no project() VERSION in CMakeLists.txt"; exit 1; }
+          case "$GITHUB_REF" in
+            refs/tags/v*)
+              tag="${GITHUB_REF#refs/tags/v}"
+              if [ "$tag" != "$version" ]; then
+                echo "::error::tag v$tag does not match CMakeLists.txt's project() VERSION $version"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "not a tag ($GITHUB_REF): a dry run of $version"
+              ;;
+          esac
+          # The metainfo's current release TEMPLATES its version
+          # (@PROJECT_VERSION@, filled in at configure time), so it cannot
+          # disagree with the tree; the check is that it still does.
+          for m in frontends/*/data/*.metainfo.xml.in; do
+            if ! grep -q '<release version="@PROJECT_VERSION@"' "$m"; then
+              echo "::error::$m no longer templates its release version"
+              exit 1
+            fi
+            echo "$m: $(grep -o '<release version="@PROJECT_VERSION@" date="[^"]*"' "$m")"
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  linux-packages:
+    needs: check-version
+    uses: ./.github/workflows/packages.yml
+
+  flatpak:
+    needs: check-version
+    uses: ./.github/workflows/flatpak.yml
+
+  macos:
+    needs: check-version
+    uses: ./.github/workflows/macos.yml
+
+  release:
+    needs: [check-version, linux-packages, flatpak, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      # Each artifact unpacks into a folder of its own; the release gets them
+      # side by side, the flatpak and the macOS zip named with the version
+      # like the CPack-named Linux packages.
+      - name: Gather the files to release
+        run: |
+          v="${{ needs.check-version.outputs.version }}"
+          mkdir -p release
+          find artifacts -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' \) \
+            -exec cp {} release/ \;
+          for f in artifacts/flatpak-*/*.flatpak; do
+            cp "$f" "release/fujinet-go-pmd85-gnome-${v}.flatpak"
+          done
+          cp artifacts/macos-app-arm64/FujiNet-Go-PMD85-macos-arm64.zip \
+             "release/fujinet-go-pmd85-${v}-macos-arm64.zip"
+          ls -l release
+          test "$(ls release | wc -l)" -eq 5 \
+            || { echo "::error::expected 5 files (deb, rpm, tar.gz, flatpak, macOS zip)"; exit 1; }
+
+      - name: Create (or update) the draft release and upload the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ needs.check-version.outputs.version }}"
+          if ! gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "${{ github.repository }}" \
+              --draft --generate-notes --title "FujiNet Go PMD 85 $tag"
+          fi
+          gh release upload "$tag" release/* --repo "${{ github.repository }}" --clobber
