@@ -471,7 +471,8 @@ pmd85session *pmd85session_new(const pmd85session_paths *paths)
 }
 
 /* Settings of earlier versions, carried over once into the keys that
- * replaced them (the old keys stay, no longer read). */
+ * replaced them; the old keys are then dropped, so the file holds only what
+ * Preferences shows. */
 static void migrate_settings(pmd85session *s)
 {
     if (pmd85session_get_int(s, "video_signal", -1) < 0) {
@@ -504,6 +505,14 @@ static void migrate_settings(pmd85session *s)
         if (v >= 0)
             pmd85session_set_int(s, "mif85_level", v / 2 > PMD85SESSION_LEVEL_MAX
                                                    ? PMD85SESSION_LEVEL_MAX : v / 2);
+    }
+    {
+        static const char *const gone[] = { "colors", "color_profile",
+                                            "beeper_volume", "mif85_volume" };
+        size_t i;
+        for (i = 0; i < sizeof gone / sizeof gone[0]; i++)
+            settings_remove(s, gone[i]);
+        pmd85session_settings_flush(s);
     }
 }
 

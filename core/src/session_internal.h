@@ -118,6 +118,7 @@ void session_set_error(pmd85session *s, const char *fmt, ...);
 
 /* settings.c */
 void settings_init(pmd85session *s);
+void settings_remove(pmd85session *s, const char *key);
 void settings_free_all(pmd85session *s);
 
 /* paths.c */

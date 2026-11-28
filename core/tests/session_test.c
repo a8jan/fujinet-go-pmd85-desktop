@@ -215,6 +215,16 @@ int main(void)
               "levels %d / %d, want 100 / 100", pmd85session_beeper_level(s),
               pmd85session_mif85_level(s));
         pmd85session_free(s);
+        f = fopen(ini, "r");
+        CHECK(f != NULL, "cannot read %s", ini);
+        if (f) {
+            char line[256];
+            while (fgets(line, sizeof line, f))
+                CHECK(strncmp(line, "colors=", 7) && strncmp(line, "color_profile=", 14) &&
+                      strncmp(line, "beeper_volume=", 14) && strncmp(line, "mif85_volume=", 13),
+                      "old key kept: %s", line);
+            fclose(f);
+        }
     }
 
     test_rmtree(dir);

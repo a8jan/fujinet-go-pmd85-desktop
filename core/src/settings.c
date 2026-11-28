@@ -73,6 +73,26 @@ void settings_init(pmd85session *s)
     s->settings_dirty = 0;
 }
 
+/* Drops a key from the store and the file. Only for pmd85session_new (the
+ * settings migration), before anyone can hold a pointer get_str returned. */
+void settings_remove(pmd85session *s, const char *key)
+{
+    setting_kv **pp;
+    pthread_mutex_lock(&s->settings_mtx);
+    for (pp = &s->settings; *pp; pp = &(*pp)->next) {
+        setting_kv *kv = *pp;
+        if (strcmp(kv->key, key) == 0) {
+            *pp = kv->next;
+            free(kv->key);
+            free(kv->val);
+            free(kv);
+            s->settings_dirty = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s->settings_mtx);
+}
+
 void settings_free_all(pmd85session *s)
 {
     setting_kv *kv = s->settings;
