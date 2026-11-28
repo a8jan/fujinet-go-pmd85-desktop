@@ -117,6 +117,25 @@ static int ev_cmp(const void *left, const void *right)
     return a->order - b->order; /* else as given (qsort is not stable) */
 }
 
+/* The in-process FujiNet takes over fds 1 and 2 for its console log (every
+ * line comes back on stderr as "[fujinet] ..."), so the results and the
+ * tool's own messages go through copies of the real ones, made before it
+ * starts: results on stdout, messages on stderr, as a script expects. */
+static FILE *out_f, *err_f;
+
+static void keep_std_streams(void)
+{
+    int o = dup(STDOUT_FILENO), e = dup(STDERR_FILENO);
+    out_f = o >= 0 ? fdopen(o, "w") : NULL;
+    err_f = e >= 0 ? fdopen(e, "w") : NULL;
+    if (!out_f)
+        out_f = stdout;
+    if (!err_f)
+        err_f = stderr;
+    setvbuf(out_f, NULL, _IOLBF, 0);
+    setvbuf(err_f, NULL, _IONBF, 0);
+}
+
 static void die(const char *fmt, const char *arg);
 
 /* the session may change directory: every path absolute first */
@@ -133,9 +152,10 @@ static const char *abs_path(const char *p)
 
 static void die(const char *fmt, const char *arg)
 {
-    fprintf(stderr, "pmd85-headless: ");
-    fprintf(stderr, fmt, arg);
-    fputc('\n', stderr);
+    FILE *e = err_f ? err_f : stderr;
+    fprintf(e, "pmd85-headless: ");
+    fprintf(e, fmt, arg);
+    fputc('\n', e);
     exit(1);
 }
 
@@ -285,7 +305,7 @@ static void shot(pmd85session *s, const char *path)
     int w = 0, h = 0;
     FILE *f;
     if (!pmd85session_copy_frame(s, fb, &serial, &w, &h) || !(f = fopen(path, "wb"))) {
-        fprintf(stderr, "pmd85-headless: no screenshot %s\n", path);
+        fprintf(err_f, "pmd85-headless: no screenshot %s\n", path);
         return;
     }
     fprintf(f, "P6 %d %d 255\n", w, h);
@@ -352,6 +372,7 @@ int main(int argc, char **argv)
     pmd85session *s;
     pmd85debug *d;
 
+    keep_std_streams();
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL, *rest;
 #define NEED() do { if (!v) die("%s wants a value", a); i++; } while (0)
@@ -563,7 +584,7 @@ int main(int argc, char **argv)
     d = pmd85session_debugger(s);
     pmd85debug_set_engaged(d, 1);
     if (symbols && !pmd85debug_symbols_load(d, symbols))
-        fprintf(stderr, "pmd85-headless: no symbols from %s\n", symbols);
+        fprintf(err_f, "pmd85-headless: no symbols from %s\n", symbols);
     if (!pause_machine(d))
         die("%s", "the machine did not stop for the load");
     for (int i = 0; i < nload; i++) {
@@ -628,10 +649,10 @@ int main(int argc, char **argv)
                 case EV_CMD:
                     if (pause_machine(d)) {
                         pmd85debug_command(d, e->text, outbuf, sizeof outbuf);
-                        printf("[%ld] (machine frame %llu, %llu dropped) %s\n%s", e->frame,
+                        fprintf(out_f, "[%ld] (machine frame %llu, %llu dropped) %s\n%s", e->frame,
                                (unsigned long long)pmd85session_frame_count(s),
                                (unsigned long long)pmd85session_frames_dropped(s), e->text, outbuf);
-                        fflush(stdout);
+                        fflush(out_f);
                         pmd85debug_resume(d);
                     }
                     break;
@@ -644,7 +665,7 @@ int main(int argc, char **argv)
     }
     if (profiling && pause_machine(d)) {
         pmd85debug_profile_report(d, 40, outbuf, sizeof outbuf);
-        printf("[end] profile\n%s", outbuf);
+        fprintf(out_f, "[end] profile\n%s", outbuf);
         if (prof_out) {
             static uint64_t by[0x10000];
             FILE *f = fopen(prof_out, "w");
@@ -680,10 +701,10 @@ int main(int argc, char **argv)
         char rm[128];
         snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
         if (system(rm) != 0)
-            fprintf(stderr, "pmd85-headless: %s left behind\n", dir);
+            fprintf(err_f, "pmd85-headless: %s left behind\n", dir);
     }
-    fflush(stdout);
-    fflush(stderr);
+    fflush(out_f);
+    fflush(err_f);
     (void)s;
     _exit(0);
 }

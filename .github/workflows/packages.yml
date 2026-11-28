@@ -126,12 +126,13 @@ jobs:
 
       # The installed pmd85-headless runs a program against the INSTALLED
       # FujiNet runtime: the build's own (which it would prefer) is moved
-      # aside first. A program at 9000h (INR A; JMP 9000h), FujiNet linked,
-      # and the debugger's registers say it ran there.
+      # aside first. A program at 9000h (INR A; JMP 9000h; octal escapes,
+      # which every shell's printf knows), FujiNet linked, and the
+      # debugger's registers on stdout say it ran there.
       - name: Run the installed pmd85-headless with the installed FujiNet
         run: |
           mv tools/fujinet/work/out tools/fujinet/work/out.aside
-          printf '\x3c\xc3\x00\x90' > /tmp/loop.bin
+          printf '\074\303\000\220' > /tmp/loop.bin
           pmd85-headless --help | head -1
           pmd85-headless --load /tmp/loop.bin@9000 --frames 60 --cmd 30:regs \
             | tee /tmp/headless.out
