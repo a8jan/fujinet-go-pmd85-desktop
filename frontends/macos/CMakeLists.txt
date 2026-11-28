@@ -65,3 +65,15 @@ if(TARGET fujinet-runtime OR EXISTS "${FUJINET_OUT}/libfujinet.dylib")
 else()
   message(STATUS "macOS frontend: FujiNet runtime disabled; the app will run without FujiNet")
 endif()
+
+# pmd85-headless, the windowless machine for scripted runs, goes into the
+# bundle beside the app's executable (Contents/MacOS): run there, it uses the
+# bundle's FujiNet runtime above. macos.yml signs it before the bundle.
+if(TARGET pmd85-headless)
+  add_dependencies(fujinet-go-pmd85-macos pmd85-headless)
+  add_custom_command(TARGET fujinet-go-pmd85-macos POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:pmd85-headless>"
+            "$<TARGET_BUNDLE_CONTENT_DIR:fujinet-go-pmd85-macos>/MacOS/"
+    COMMENT "Bundling pmd85-headless into the app"
+  )
+endif()

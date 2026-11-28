@@ -73,16 +73,19 @@ jobs:
         run: ctest --output-on-failure
 
       # A shared SDL3 left unnoticed would ship packages depending on a
-      # libSDL3.so that no target machine has.
-      - name: The binary does not link libSDL3.so
+      # libSDL3.so that no target machine has. Both installed binaries: the
+      # app and pmd85-headless (the session core links SDL3 into each).
+      - name: The binaries do not link libSDL3.so
         run: |
-          BIN="build/frontends/${{ matrix.frontend }}/fujinet-go-pmd85-${{ matrix.frontend }}"
-          test -f "$BIN" || { echo "::error::$BIN not built"; exit 1; }
-          if ldd "$BIN" | grep -qi libSDL3; then
-            echo "::error::$BIN links libSDL3 dynamically: the static link did not take"
-            ldd "$BIN"
-            exit 1
-          fi
+          for BIN in "build/frontends/${{ matrix.frontend }}/fujinet-go-pmd85-${{ matrix.frontend }}" \
+                     build/core/pmd85-headless; do
+            test -f "$BIN" || { echo "::error::$BIN not built"; exit 1; }
+            if ldd "$BIN" | grep -qi libSDL3; then
+              echo "::error::$BIN links libSDL3 dynamically: the static link did not take"
+              ldd "$BIN"
+              exit 1
+            fi
+          done
 
       - name: Package (deb, rpm, tar.gz)
         working-directory: build

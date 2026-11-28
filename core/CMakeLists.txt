@@ -134,8 +134,9 @@ target_compile_definitions(pmd85-headless PRIVATE _GNU_SOURCE
   PMD85_DEV_FUJINET_OUT="${CMAKE_SOURCE_DIR}/tools/fujinet/work/out")
 # Installed beside the app on Linux (the packages, the flatpak: there
 # `flatpak run --command=pmd85-headless online.fujinet.go.pmd85.gnome`); it
-# then uses the installed FujiNet runtime. The macOS app bundle has no place
-# for it: there it runs from a build folder.
+# then uses the installed FujiNet runtime. On macOS it goes into the app
+# bundle instead, beside the app's executable (frontends/macos), and uses the
+# bundle's runtime.
 if(UNIX AND NOT APPLE)
   install(TARGETS pmd85-headless RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()

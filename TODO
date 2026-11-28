@@ -229,7 +229,9 @@ Next
   the source tree's FujiNet runtime when there is one, else the installed
   one; --help prints the usage. packages.yml runs the installed one against
   the installed runtime; flatpak.yml checks it is in the flatpak. README
-  section.
+  section. (done) In the macOS app bundle too (Contents/MacOS), using the
+  bundle's FujiNet runtime; macos.yml signs it before the bundle and runs
+  it against the bundle's runtime.
 - Upstream: tell the family's display-widget author (Thomas Cherryhomes,
   fujinet-go-coco/adam/apple2/atari800-desktop share frontends/gnome/
   display.c) about the sharp filter here: integer CPU prescale + linear

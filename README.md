@@ -135,8 +135,13 @@ second:
   --command=pmd85-headless online.fujinet.go.pmd85.gnome --load
   prog.bin@9000 ...`. The `--filesystem` lets it read the files in the
   current folder.
-- **From a build:** `build/core/pmd85-headless`, on macOS too. A build uses
-  the FujiNet runtime it made in the source tree.
+- **In the macOS app,** beside its executable:
+  `"/Applications/FujiNet Go PMD 85.app/Contents/MacOS/pmd85-headless"`.
+  It uses the app's own FujiNet. The app isn't notarized, so Terminal
+  refuses the tool until the app's quarantine flag is off:
+  `xattr -dr com.apple.quarantine "FujiNet Go PMD 85.app"`.
+- **From a build:** `build/core/pmd85-headless`. A build uses the FujiNet
+  runtime it made in the source tree.
 
 ## External FujiNet
 

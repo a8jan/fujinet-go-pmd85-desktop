@@ -117,12 +117,31 @@ jobs:
           done < <(find "$APP" -type f -print0)
           exit $bad
 
+      # The bundled pmd85-headless runs a program against the BUNDLE's
+      # FujiNet runtime: the build's own is moved aside first. A program at
+      # 9000h (INR A; JMP 9000h), FujiNet linked, and the debugger's
+      # registers say it ran there.
+      - name: Run the bundled pmd85-headless with the bundle's FujiNet
+        run: |
+          APP="build/frontends/macos/FujiNet Go PMD 85.app"
+          test -x "$APP/Contents/MacOS/pmd85-headless" \
+            || { echo "::error::pmd85-headless is not in the bundle"; exit 1; }
+          mv tools/fujinet/work/out tools/fujinet/work/out.aside
+          printf '\x3c\xc3\x00\x90' > "$RUNNER_TEMP/loop.bin"
+          "$APP/Contents/MacOS/pmd85-headless" --load "$RUNNER_TEMP/loop.bin@9000" \
+            --frames 60 --cmd 30:regs | tee "$RUNNER_TEMP/headless.out"
+          grep -q 'PC=900[01]' "$RUNNER_TEMP/headless.out" \
+            || { echo "::error::the bundled pmd85-headless did not run the program"; exit 1; }
+          mv tools/fujinet/work/out.aside tools/fujinet/work/out
+
       # ditto keeps the bundle's structure and executable bits, which a plain
-      # upload of the .app directory does not.
+      # upload of the .app directory does not. Nested code is signed before
+      # the bundle that seals it.
       - name: Sign ad hoc and zip the app
         run: |
           APP="build/frontends/macos/FujiNet Go PMD 85.app"
           codesign --force --sign - "$APP/Contents/Frameworks/libfujinet.dylib"
+          codesign --force --sign - "$APP/Contents/MacOS/pmd85-headless"
           codesign --force --sign - "$APP"
           codesign --verify --strict --verbose=2 "$APP"
           ditto -c -k --keepParent "$APP" FujiNet-Go-PMD85-macos-arm64.zip

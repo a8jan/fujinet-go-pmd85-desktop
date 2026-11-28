@@ -4,15 +4,17 @@
  * in-process FujiNet on the Becker port (as the app's, on ports of its own),
  * so a networked program sees the network as it would in the app.
  *
- * Usage: the text of `usage` below (pmd85-headless --help). FujiNet: the
- * runtime a build made in the source tree (tools/fujinet/work/out), else
- * the installed one, found as the app finds it.
+ * Usage: the text of `usage` below (pmd85-headless --help). FujiNet: in a
+ * macOS app bundle (Contents/MacOS/pmd85-headless) the bundle's own; else
+ * the runtime a build made in the source tree (tools/fujinet/work/out);
+ * else the installed one, found as the app finds it.
  *
  * Copyright (C) 2026 FujiNet Go contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +26,9 @@
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <pthread.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #include "pmd85debug.h"
 #include "pmd85session.h"
@@ -194,6 +199,46 @@ static void add_key(long frame, const char *name, long hold)
     add_ev(frame + (hold > 0 ? hold : 1), EV_KEY_UP, sym, uni, NULL);
 }
 
+/* The FujiNet runtime of the macOS app bundle this copy sits in
+ * (Contents/MacOS/pmd85-headless, beside the app): Frameworks/libfujinet.dylib
+ * and Resources/fujinet, as the app's main.m uses them. 1 when both are
+ * there. */
+static int bundle_runtime(char *lib, size_t libsz, char *src, size_t srcsz)
+{
+#ifdef __APPLE__
+    static const char macos[] = "/Contents/MacOS";
+    char exe[PATH_MAX], real[PATH_MAX], probe[PATH_MAX + 32], *slash;
+    uint32_t n = sizeof exe;
+    size_t len;
+    FILE *f;
+    if (_NSGetExecutablePath(exe, &n) != 0 || !realpath(exe, real))
+        return 0;
+    if (!(slash = strrchr(real, '/')))
+        return 0;
+    *slash = 0;                               /* .../Contents/MacOS */
+    len = strlen(real);
+    if (len < sizeof macos - 1 || strcmp(real + len - (sizeof macos - 1), macos) != 0)
+        return 0;
+    real[len - (sizeof "/MacOS" - 1)] = 0;    /* .../Contents */
+    snprintf(lib, libsz, "%s/Frameworks/libfujinet.dylib", real);
+    snprintf(src, srcsz, "%s/Resources/fujinet", real);
+    snprintf(probe, sizeof probe, "%s/fnconfig.ini", src);
+    if (!(f = fopen(lib, "rb")))
+        return 0;
+    fclose(f);
+    if (!(f = fopen(probe, "rb")))
+        return 0;
+    fclose(f);
+    return 1;
+#else
+    (void)lib;
+    (void)libsz;
+    (void)src;
+    (void)srcsz;
+    return 0;
+#endif
+}
+
 static int free_port(int from, int to)
 {
     for (int p = from; p < to; p++) {
@@ -296,7 +341,7 @@ int main(int argc, char **argv)
     int nset = 0;
     pthread_t wav_tid;
     static char outbuf[64 * 1024];
-    char dir[] = "/tmp/pmd85-headless-XXXXXX", cfg[64], data[64], lib[1200];
+    char dir[] = "/tmp/pmd85-headless-XXXXXX", cfg[64], data[64], lib[1200], src[1200];
     const char *symbols = NULL, *fn_addr = NULL, *fn_log = NULL, *prof_out = NULL;
     long frames = 500, pc = -1, sp = -1;
     int signal = PMD85SESSION_SIGNAL_BW, monitor = PMD85SESSION_MONITOR_BW;
@@ -442,11 +487,16 @@ int main(int argc, char **argv)
     paths.data_dir = data;
     paths.fujinet_lib = "";
     if (fujinet && !fn_addr) {
-        /* the runtime a build made in the source tree, when there is one
-         * (a developer's own FujiNet changes); else the session finds the
+        /* the app bundle's runtime when this copy is in one; else the
+         * runtime a build made in the source tree, when there is one (a
+         * developer's own FujiNet changes); else the session finds the
          * installed one, as the app does */
         static const char *const names[] = { "libfujinet.so", "libfujinet.dylib" };
         paths.fujinet_lib = NULL;
+        if (bundle_runtime(lib, sizeof lib, src, sizeof src)) {
+            paths.fujinet_lib = lib;
+            paths.fujinet_runtime_src = src;
+        }
         for (size_t n = 0; n < sizeof names / sizeof names[0] && !paths.fujinet_lib; n++) {
             FILE *f;
             snprintf(lib, sizeof lib, "%s/%s", PMD85_DEV_FUJINET_OUT, names[n]);
