@@ -221,7 +221,10 @@ Next
   unnotarized), using it, keys (the Mac's F11), the debugger, external
   FujiNet, building (dev-gnome.sh, flatpak, cpack, pmd85-headless),
   releasing.
-  Next: screenshots (data/screenshots/, the metainfo's <screenshots>).
+  (done) Screenshots: data/screenshots/ (CONFIG, the debugger,
+  Preferences; RGB, no metadata), in the metainfo by URL at the release's
+  tag (v@PROJECT_VERSION@) and at the top of the README.
+  Before tagging v0.1.0: the metainfo release's date and notes.
 - Upstream: tell the family's display-widget author (Thomas Cherryhomes,
   fujinet-go-coco/adam/apple2/atari800-desktop share frontends/gnome/
   display.c) about the sharp filter here: integer CPU prescale + linear

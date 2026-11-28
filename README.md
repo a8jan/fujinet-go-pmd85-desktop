@@ -5,6 +5,8 @@ the machine boots into FujiNet CONFIG, browses network hosts and a local SD
 folder, and loads ROM modules from them into the MegaModule, all in one
 desktop app. A member of the FujiNet Go desktop family.
 
+![FujiNet CONFIG on a PMD 85-2A](data/screenshots/1_running_config.png)
+
 | | |
 |---|---|
 | **Emulator** | [GPMD85Emulator](https://github.com/mborik/GPMD85Emulator) by Roman and Martin Borik: its machine sources pinned, staged and compiled unmodified (`cmake/StageGPMD85.cmake`), driven by a headless host of its own (`core/pmd85/`). |

@@ -34,6 +34,22 @@
     <category>Game</category>
     <category>Emulator</category>
   </categories>
+  <!-- Fetched from the repository at this release's tag
+       (data/screenshots/README.md). -->
+  <screenshots>
+    <screenshot type="default">
+      <caption>FujiNet CONFIG on a PMD 85-2A, its host and device slots</caption>
+      <image>https://raw.githubusercontent.com/a8jan/fujinet-go-pmd85-desktop/v@PROJECT_VERSION@/data/screenshots/1_running_config.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The debugger: 8080 disassembly with the monitor's routines named</caption>
+      <image>https://raw.githubusercontent.com/a8jan/fujinet-go-pmd85-desktop/v@PROJECT_VERSION@/data/screenshots/2_debugger.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Preferences</caption>
+      <image>https://raw.githubusercontent.com/a8jan/fujinet-go-pmd85-desktop/v@PROJECT_VERSION@/data/screenshots/3_preferences.png</image>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://fujinet.online/</url>
   <url type="bugtracker">https://github.com/a8jan/fujinet-go-pmd85-desktop/issues</url>
   <developer id="online.fujinet">
