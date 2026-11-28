@@ -109,6 +109,35 @@ Out Shift+F8, a breakpoint on the selected line F9. Tabs:
 
 The console's `profile` counts the T-states each routine takes.
 
+## pmd85-headless: programs without a window
+
+`pmd85-headless` runs a PMD program with no window, in real time, with its
+own FujiNet on ports of its own (so the app can stay open). Everything it
+does is scripted and comes back as text or files:
+
+- load raw images into RAM and start at an address;
+- press and type keys at given frames;
+- save screenshots;
+- run debugger commands with the machine paused (`regs`, `mem`, `disasm`,
+  `print`...);
+- profile which routines take the time, and record the instruction trace or
+  the sound.
+
+That makes it handy for developing PMD software, by hand or with an AI
+assistant that cannot see a window. `pmd85-headless --help` lists the
+options. An example, a program built for 9000h, its registers after one
+second:
+
+    pmd85-headless --load prog.bin@9000 --frames 100 --cmd 50:regs
+
+- **Installed with the Linux packages** as `/usr/bin/pmd85-headless`.
+- **In the Flatpak:** `flatpak run --filesystem="$PWD"
+  --command=pmd85-headless online.fujinet.go.pmd85.gnome --load
+  prog.bin@9000 ...`. The `--filesystem` lets it read the files in the
+  current folder.
+- **From a build:** `build/core/pmd85-headless`, on macOS too. A build uses
+  the FujiNet runtime it made in the source tree.
+
 ## External FujiNet
 
 Preferences ▸ FujiNet ▸ Use an external FujiNet skips the built-in one and
@@ -140,9 +169,6 @@ a local GPMD85Emulator checkout instead.
   build, then `cpack` in the build folder. `.github/workflows/packages.yml`
   does it with SDL3 linked statically.
 - **macOS:** built on CI (`.github/workflows/macos.yml`).
-- **Without a window:** `build/core/pmd85-headless` runs a program in real
-  time with its own FujiNet, scripted keys, screenshots, debugger commands
-  and the profiler (`core/tools/pmd85_headless.c` lists the options).
 
 A release is cut by tagging `v<version>`, the version in `CMakeLists.txt`'s
 `project()`. `.github/workflows/release.yml` then builds and tests every

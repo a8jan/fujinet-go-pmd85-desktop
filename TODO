@@ -225,6 +225,11 @@ Next
   Preferences; RGB, no metadata), in the metainfo by URL at the release's
   tag (v@PROJECT_VERSION@) and at the top of the README.
   Before tagging v0.1.0: the metainfo release's date and notes.
+- (done) pmd85-headless installed (Linux packages, the flatpak): it uses
+  the source tree's FujiNet runtime when there is one, else the installed
+  one; --help prints the usage. packages.yml runs the installed one against
+  the installed runtime; flatpak.yml checks it is in the flatpak. README
+  section.
 - Upstream: tell the family's display-widget author (Thomas Cherryhomes,
   fujinet-go-coco/adam/apple2/atari800-desktop share frontends/gnome/
   display.c) about the sharp filter here: integer CPU prescale + linear

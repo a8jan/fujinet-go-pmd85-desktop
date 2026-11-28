@@ -121,6 +121,21 @@ jobs:
           desktop-file-validate /usr/share/applications/$id.desktop
           appstreamcli validate --no-net /usr/share/metainfo/$id.metainfo.xml
 
+      # The installed pmd85-headless runs a program against the INSTALLED
+      # FujiNet runtime: the build's own (which it would prefer) is moved
+      # aside first. A program at 9000h (INR A; JMP 9000h), FujiNet linked,
+      # and the debugger's registers say it ran there.
+      - name: Run the installed pmd85-headless with the installed FujiNet
+        run: |
+          mv tools/fujinet/work/out tools/fujinet/work/out.aside
+          printf '\x3c\xc3\x00\x90' > /tmp/loop.bin
+          pmd85-headless --help | head -1
+          pmd85-headless --load /tmp/loop.bin@9000 --frames 60 --cmd 30:regs \
+            | tee /tmp/headless.out
+          grep -q 'PC=900[01]' /tmp/headless.out \
+            || { echo "::error::the installed pmd85-headless did not run the program"; exit 1; }
+          mv tools/fujinet/work/out.aside tools/fujinet/work/out
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.frontend }}

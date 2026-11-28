@@ -4,47 +4,9 @@
  * in-process FujiNet on the Becker port (as the app's, on ports of its own),
  * so a networked program sees the network as it would in the app.
  *
- *   pmd85-headless [options] [events]
- *
- *   --model 1|2|2A|3       the machine (2A)
- *   --colors bw|green|rgbm|colorace  the picture (bw): the B&W signal on a
- *                          B&W or green monitor, or a colour signal on a
- *                          colour monitor
- *   --monitor bw|green|color  then another monitor for that signal
- *   --mif85                the MIF 85 music interface fitted (SAA1099, ports ECh-EFh)
- *   --load FILE[@ADDR]     a raw image into RAM at ADDR (hex, 0000), once the
- *                          monitor is up; several may be given
- *   --pc ADDR [--sp ADDR]  where it starts (the first --load's address)
- *   --symbols FILE         a z88dk .map / EQU listing for the debugger
- *   --frames N             run N frames (20 ms each) after the start (500)
- *   --no-fujinet           no FujiNet (the Becker port stays down)
- *   --fujinet HOST:PORT    an external FujiNet instead of the in-process one
- *   --fujinet-log FILE     the in-process FujiNet's log, at the end
- *   --set KEY=VALUE        a setting (settings.ini's), before the start:
- *                          "beeper_volume=50", "mif85_volume=200"
- *   --wav FILE             the sound, from the start to the end, as a WAV
- *                          (44100 Hz, stereo, 16-bit)
- *
- * Events, at a frame counted from the program's start:
- *
- *   --key F:KEY[:HOLD]     press KEY for HOLD frames (3): a character, or
- *                          LEFT RIGHT UP DOWN SPACE EOL (Return) DEL (BackSpace)
- *                          HOME END F1..F12 (the PMD's K0..K11)
- *   --type F:TEXT          type TEXT, a key each 6 frames
- *   --shot F:FILE          the screen as a PPM (P6, 288x256 or 384x256)
- *   --cmd F:COMMAND        a debugger console command (the machine paused
- *                          for it), its output on stdout: "mem _counter 4",
- *                          "regs", "profile 30"...
- *   --profile F            from frame F, count T-states by address (the
- *                          debugger's profiler); --cmd "profile N" shows them,
- *                          and the report is printed at the end
- *   --trace-out F:FILE     the debugger's instruction trace (on from the
- *                          start: the last 65536 instructions) as text,
- *                          oldest first: "T-STATES PC" (decimal, hex)
- *   --profile-out FILE     at the end, the raw profile: "ADDR T-STATES" (hex,
- *                          decimal) for every address that ran
- *
- * Exits 0, or 1 with a message when the machine or FujiNet does not start.
+ * Usage: the text of `usage` below (pmd85-headless --help). FujiNet: the
+ * runtime a build made in the source tree (tools/fujinet/work/out), else
+ * the installed one, found as the app finds it.
  *
  * Copyright (C) 2026 FujiNet Go contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -69,6 +31,52 @@
 #ifndef PMD85_DEV_FUJINET_OUT
 #define PMD85_DEV_FUJINET_OUT ""
 #endif
+
+static const char usage[] =
+    "pmd85-headless: a PMD 85 with no window, in real time, with its own\n"
+    "in-process FujiNet, for scripted runs of a program.\n"
+    "\n"
+    "  pmd85-headless [options] [events]\n"
+    "\n"
+    "  --model 1|2|2A|3       the machine (2A)\n"
+    "  --colors bw|green|rgbm|colorace  the picture (bw): the B&W signal on a\n"
+    "                         B&W or green monitor, or a colour signal on a\n"
+    "                         colour monitor\n"
+    "  --monitor bw|green|color  then another monitor for that signal\n"
+    "  --mif85                the MIF 85 music interface fitted (SAA1099, ports ECh-EFh)\n"
+    "  --load FILE[@ADDR]     a raw image into RAM at ADDR (hex, 0000), once the\n"
+    "                         monitor is up; several may be given\n"
+    "  --pc ADDR [--sp ADDR]  where it starts (the first --load's address)\n"
+    "  --symbols FILE         a z88dk .map / EQU listing for the debugger\n"
+    "  --frames N             run N frames (20 ms each) after the start (500)\n"
+    "  --no-fujinet           no FujiNet (the Becker port stays down)\n"
+    "  --fujinet HOST:PORT    an external FujiNet instead of the in-process one\n"
+    "  --fujinet-log FILE     the in-process FujiNet's log, at the end\n"
+    "  --set KEY=VALUE        a setting (settings.ini's), before the start:\n"
+    "                         beeper_level=50, mif85_level=150\n"
+    "  --wav FILE             the sound, from the start to the end, as a WAV\n"
+    "                         (44100 Hz, stereo, 16-bit)\n"
+    "\n"
+    "Events, at a frame counted from the program's start:\n"
+    "\n"
+    "  --key F:KEY[:HOLD]     press KEY for HOLD frames (3): a character, or\n"
+    "                         LEFT RIGHT UP DOWN SPACE EOL (Return) DEL (BackSpace)\n"
+    "                         HOME END F1..F12 (the PMD's K0..K11)\n"
+    "  --type F:TEXT          type TEXT, a key each 6 frames\n"
+    "  --shot F:FILE          the screen as a PPM (P6, 288x256 or 384x256)\n"
+    "  --cmd F:COMMAND        a debugger console command (the machine paused\n"
+    "                         for it), its output on stdout: \"mem _counter 4\",\n"
+    "                         \"regs\", \"profile 30\"...\n"
+    "  --profile F            from frame F, count T-states by address (the\n"
+    "                         debugger's profiler); --cmd \"profile N\" shows them,\n"
+    "                         and the report is printed at the end\n"
+    "  --trace-out F:FILE     the debugger's instruction trace (on from the\n"
+    "                         start: the last 65536 instructions) as text,\n"
+    "                         oldest first: \"T-STATES PC\" (decimal, hex)\n"
+    "  --profile-out FILE     at the end, the raw profile: \"ADDR T-STATES\" (hex,\n"
+    "                         decimal) for every address that ran\n"
+    "\n"
+    "Exits 0, or 1 with a message when the machine or FujiNet does not start.\n";
 
 enum { EV_KEY_UP, EV_KEY_DOWN, EV_SHOT, EV_CMD, EV_PROFILE, EV_TRACE };
 
@@ -413,7 +421,7 @@ int main(int argc, char **argv)
             NEED();
             prof_out = abs_path(v);
         } else if (!strcmp(a, "-h") || !strcmp(a, "--help")) {
-            printf("see the head of core/tools/pmd85_headless.c\n");
+            fputs(usage, stdout);
             return 0;
         } else {
             die("unknown option %s", a);
@@ -434,13 +442,20 @@ int main(int argc, char **argv)
     paths.data_dir = data;
     paths.fujinet_lib = "";
     if (fujinet && !fn_addr) {
-        FILE *f;
-        snprintf(lib, sizeof lib, "%s/libfujinet.so", PMD85_DEV_FUJINET_OUT);
-        if (!(f = fopen(lib, "rb")))
-            die("no FujiNet runtime built in %s (or --no-fujinet)", PMD85_DEV_FUJINET_OUT);
-        fclose(f);
-        paths.fujinet_lib = lib;
-        paths.fujinet_runtime_src = PMD85_DEV_FUJINET_OUT;
+        /* the runtime a build made in the source tree, when there is one
+         * (a developer's own FujiNet changes); else the session finds the
+         * installed one, as the app does */
+        static const char *const names[] = { "libfujinet.so", "libfujinet.dylib" };
+        paths.fujinet_lib = NULL;
+        for (size_t n = 0; n < sizeof names / sizeof names[0] && !paths.fujinet_lib; n++) {
+            FILE *f;
+            snprintf(lib, sizeof lib, "%s/%s", PMD85_DEV_FUJINET_OUT, names[n]);
+            if (PMD85_DEV_FUJINET_OUT[0] && (f = fopen(lib, "rb"))) {
+                fclose(f);
+                paths.fujinet_lib = lib;
+                paths.fujinet_runtime_src = PMD85_DEV_FUJINET_OUT;
+            }
+        }
         /* ports of its own: the app may be running with the defaults */
         {
             static char env1[40], env2[64];
@@ -478,6 +493,9 @@ int main(int argc, char **argv)
     }
     if (pmd85session_start(s, &opts) != 0)
         die("start: %s", pmd85session_last_error(s));
+    if (fujinet && !fn_addr && !pmd85session_fujinet_running(s))
+        die("no FujiNet runtime, neither built in the source tree nor installed "
+            "(--no-fujinet runs without one)%s", "");
     if (fujinet) {
         int linked = 0;
         for (int i = 0; i < 100 && !linked; i++) {

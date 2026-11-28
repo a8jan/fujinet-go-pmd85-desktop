@@ -57,6 +57,9 @@ jobs:
           flatpak-builder --user --force-clean --repo=repo \
             --disable-rofiles-fuse build-flatpak "${{ matrix.manifest }}"
 
+      - name: The flatpak carries pmd85-headless
+        run: test -x build-flatpak/files/bin/pmd85-headless
+
       - name: Bundle into a single installable file
         id: bundle
         run: |
