@@ -66,7 +66,8 @@ static const char usage[] =
     "\n"
     "  --key F:KEY[:HOLD]     press KEY for HOLD frames (3): a character, or\n"
     "                         LEFT RIGHT UP DOWN SPACE EOL (Return) DEL (BackSpace)\n"
-    "                         HOME END F1..F12 (the PMD's K0..K11)\n"
+    "                         HOME END INSERT ESC (STOP) SHIFT, F1..F12 (the\n"
+    "                         PMD's K0..K11)\n"
     "  --type F:TEXT          type TEXT, a key each 6 frames\n"
     "  --shot F:FILE          the screen as a PPM (P6, 288x256 or 384x256)\n"
     "  --cmd F:COMMAND        a debugger console command (the machine paused\n"
@@ -173,6 +174,7 @@ static int keysym_of(const char *name, uint32_t *sym, uint32_t *uni)
         { "SPACE", 0x20 }, { "EOL", 0xFF0D }, { "RETURN", 0xFF0D }, { "ENTER", 0xFF0D },
         { "DEL", 0xFF08 }, { "BACKSPACE", 0xFF08 }, { "HOME", 0xFF50 }, { "END", 0xFF57 },
         { "INSERT", 0xFF63 }, { "ESC", 0xFF1B },
+        { "SHIFT", 0xFFE1 },   /* Shift_L: the PMD's SHF, held with another --key */
     };
     *uni = 0;
     for (size_t i = 0; i < sizeof named / sizeof named[0]; i++)
