@@ -226,7 +226,11 @@ Next
   (done) Screenshots: data/screenshots/ (CONFIG, the debugger,
   Preferences; RGB, no metadata), in the metainfo by URL at the release's
   tag (v@PROJECT_VERSION@) and at the top of the README.
-  Before tagging v0.1.0: the metainfo release's date and notes.
+  (done) v0.1.0 released 2026-11-28.
+- Release 0.2.0 (2026-11-30): project() VERSION 0.2.0; the metainfo's
+  0.1.0 entry is now literal, the 0.2.0 one templated, with its notes
+  (pmd85-headless shipped, its stdout and --key SHIFT, the 10 Hz FujiNet
+  log, the old settings keys dropped).
 - (done) pmd85-headless installed (Linux packages, the flatpak): it uses
   the source tree's FujiNet runtime when there is one, else the installed
   one; --help prints the usage. packages.yml runs the installed one against

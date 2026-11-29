@@ -60,7 +60,28 @@
     <!-- The CURRENT release templates its version from @PROJECT_VERSION@, so
          it cannot disagree with the tree; past releases are literal. The
          release job checks that this first entry is still a template. -->
-    <release version="@PROJECT_VERSION@" date="2026-11-28">
+    <release version="@PROJECT_VERSION@" date="2026-11-30">
+      <description>
+        <p>
+          The pmd85-headless tool now comes with the application: it runs a
+          PMD program with no window, scripted (keys, typing, debugger
+          commands, profiling, tracing), and gives the results back as text,
+          screenshots and recordings. Handy for developing PMD software, by
+          hand or with an AI assistant.
+        </p>
+        <ul>
+          <li>It is installed with the Linux packages, is in the Flatpak and
+            sits inside the macOS app, and uses the application's own
+            FujiNet. --help lists its options.</li>
+          <li>Its results go to the standard output, and --key SHIFT presses
+            the PMD's SHIFT.</li>
+          <li>The FujiNet console log updates ten times a second.</li>
+          <li>The settings file no longer keeps the settings the current
+            Preferences replaced.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-11-28">
       <description>
         <p>
           First release: GPMD85Emulator with an in-process FujiNet over

@@ -11,7 +11,7 @@ endif()
 
 # The version lives here and nowhere else: the About boxes, the macOS bundle
 # and the release workflow all take it from PROJECT_VERSION.
-project(fujinet-go-pmd85-desktop VERSION 0.1.0 LANGUAGES C CXX)
+project(fujinet-go-pmd85-desktop VERSION 0.2.0 LANGUAGES C CXX)
 
 add_compile_definitions(PMD85_VERSION_STRING="${PROJECT_VERSION}")
 
