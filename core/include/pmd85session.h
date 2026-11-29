@@ -139,6 +139,10 @@ const char *pmd85session_last_error(const pmd85session *s);
 
 /* ---- settings (one INI shared by every frontend) -------------------------- */
 
+/* get_str returns the stored value itself, valid until that key is next
+ * set: copy it at once unless the same thread does every set of the key.
+ * Today every string setting is read and set on the frontend's UI thread
+ * (the FujiNet restart worker reads none). */
 int  pmd85session_get_int(pmd85session *s, const char *key, int def);
 void pmd85session_set_int(pmd85session *s, const char *key, int val);
 const char *pmd85session_get_str(pmd85session *s, const char *key, const char *def);
@@ -172,7 +176,8 @@ void pmd85session_set_module(pmd85session *s, int module);
  * pmd85session_last_error() set (missing, empty or over 8 MB) and nothing
  * changed. */
 int  pmd85session_set_module_file(pmd85session *s, const char *path);
-/* The picked module image's path, "" for none. */
+/* The picked module image's path, "" for none; like get_str's, valid until
+ * the next pmd85session_set_module_file. */
 const char *pmd85session_module_file(pmd85session *s);
 /* 1 when the picked image is there to load. */
 int  pmd85session_module_file_ok(pmd85session *s);

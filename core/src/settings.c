@@ -113,8 +113,8 @@ const char *pmd85session_get_str(pmd85session *s, const char *key, const char *d
     const char *v;
     pthread_mutex_lock(&s->settings_mtx);
     kv = find(s, key);
-    /* Values are only replaced, never freed, until pmd85session_free; the
-     * returned pointer stays valid for the session even after a set. */
+    /* The returned pointer is the stored value itself: a set of the same
+     * key frees it (pmd85session.h). */
     v = kv ? kv->val : def;
     pthread_mutex_unlock(&s->settings_mtx);
     return v;
