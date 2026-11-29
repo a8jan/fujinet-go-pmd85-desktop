@@ -154,7 +154,9 @@ void pmd85_fujinet_log_show(GtkWindow *parent, pmd85session *session)
     st->placeholder = TRUE;
     g_signal_connect(gtk_scrolled_window_get_vadjustment(st->scroll), "changed",
                      G_CALLBACK(log_resized), st);
-    st->timer = g_timeout_add(1000, log_refresh, st);
+    /* 10 Hz while the window is open: reads with nothing new are only an
+     * offset check, and a busy log still arrives in a few inserts a second */
+    st->timer = g_timeout_add(100, log_refresh, st);
     g_signal_connect(win, "destroy", G_CALLBACK(log_destroyed), st);
     log_refresh(st);
     gtk_window_present(win);

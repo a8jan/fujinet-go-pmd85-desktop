@@ -783,11 +783,12 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     [self refreshLog];
     if (!_logTimer) {
         __weak PmdAppDelegate *weak = self;
-        _logTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+        /* 10 Hz while the window is open, as on GNOME */
+        _logTimer = [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
             (void)t;
             [weak refreshLog];
         }];
-        _logTimer.tolerance = 0.2;
+        _logTimer.tolerance = 0.02;
     }
     [_logWindow makeKeyAndOrderFront:nil];
 }
