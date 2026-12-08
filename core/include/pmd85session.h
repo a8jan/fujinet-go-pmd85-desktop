@@ -342,8 +342,8 @@ typedef struct {
 } pmd85_log_cursor;
 int  pmd85session_fujinet_read_log(pmd85session *s, pmd85_log_cursor *cur, char *dst, int max,
                                    int *reset);
-/* ROM modules downloaded from FujiNet into the MegaModule since start, and
- * the last one's size. */
+/* ROM modules FujiNet pushed into the MegaModule since start, and the last
+ * one's size. */
 int  pmd85session_rom_loads(const pmd85session *s, int *last_size);
 
 /* ---- the PMD 32 disk drive -------------------------------------------------

@@ -78,12 +78,15 @@ typedef int sock_t;
  * a polling loop (IN 3Eh / ANI 2 / JZ) is ~27 T-states, so 16 is ~0.2 ms of
  * emulated time -- cheap, and still prompt. */
 #define EMPTY_POLLS_PER_RECV 16
-/* A download may wait this long per frame for FujiNet (the CPU is idle). */
-#define ROM_WAIT_MS       15
-#define ROM_BLOCK_SIZE    32768   /* one MegaModule page */
-#define ROM_DRIVE         3
-#define DW_OP_READEX      0xD2    /* 'R' + 128 */
-#define DW_E_EOF          211
+/* While a ROM push is open, FramePoll answers it for up to this long per
+ * frame, which leaves the frame's ~1 ms of emulation its time: a loopback
+ * round trip is well under a millisecond, so a 512 KB module (1024 blocks)
+ * goes in about a second. */
+#define DBC_WAIT_MS       15
+/* each wait for FujiNet's next frame inside that */
+#define DBC_STEP_WAIT_MS  2
+/* the most a ROM module can be: every page of the MegaModule */
+#define DBC_MAX_IMAGE     ((uint32_t)MEGA_MODULE_MAX_PAGES * ROM_PACK_SIZE)
 
 static std::atomic<PmdBecker::TraceFn> g_trace{nullptr};
 
@@ -130,48 +133,19 @@ static bool set_nonblocking(sock_t s)
 #endif
 }
 
-/* ---- the mount-ROM-module sniffer -----------------------------------------
- * The FujiNet command the PMD's CONFIG issues to mount a ROM module, as the
- * bytes cross the port: OP_FUJI E2 00 (status), the reply 01, then
- * E2 F8 03 <slot>. Matching the last byte starts the download. */
-enum { MON_OUT = 0x000, MON_IN = 0x100, MON_STOP = 0x200, MON_ANY = 0x1000 };
-static const int k_mon_pattern[] = {
-    MON_OUT | 0xE2, MON_OUT | 0x00, MON_IN | 0x01,
-    MON_OUT | 0xE2, MON_OUT | 0xF8, MON_OUT | 0x03, MON_OUT | MON_ANY,
-    MON_STOP
-};
-
-bool PmdBecker::MonitorByte(int value, bool input)
-{
-    int pat = k_mon_pattern[monIndex];
-    int dir = pat & 0xF00;
-    bool dir_ok = input ? dir == MON_IN : dir == MON_OUT;
-    if (dir_ok && ((pat & MON_ANY) || (pat & 0xFF) == value)) {
-        if ((k_mon_pattern[++monIndex] & 0xF00) == MON_STOP) {
-            monIndex = 0;
-            return true;
-        }
-        return false;
-    }
-    /* A mismatch may itself be the first byte of the pattern. */
-    monIndex = 0;
-    if (!input && value == (k_mon_pattern[0] & 0xFF))
-        monIndex = 1;
-    return false;
-}
-
 /* ---- construction ---------------------------------------------------------- */
 
 PmdBecker::PmdBecker(const char *h, int p)
     : host(h && *h ? h : "127.0.0.1"), port(p > 0 ? p : 65505),
       state(ST_DOWN), fd((long long)SOCK_INVALID), retryAtMs(0),
       rxPos(0), emptyPolls(0), awaitingReply(false),
-      waitBudgetUs(WAIT_BUDGET_US), monIndex(0), romStep(RS_FLUSH),
-      romBlock(0), romOffset(0), megaModule(nullptr),
+      waitBudgetUs(WAIT_BUDGET_US), megaModule(nullptr),
       linkUp(false), rxPending(0), romLoads(0), romLastSize(0)
 {
-    memset(romCmd, 0, sizeof romCmd);
-    memset(romSum, 0, sizeof romSum);
+    const dbc_sink sink = { SinkCanOpen, SinkBegin, SinkAppend, SinkCommit,
+                            SinkDiscard, this };
+    dbc_demux_reset(&demux);
+    dbc_rx_init(&dbcRx, &sink, DBC_MAX_IMAGE);
     net_init_once();
     StartConnect();
 }
@@ -186,14 +160,21 @@ void PmdBecker::ResetDevice(int)
 {
     /* A machine reset does not drop the link: FujiNet keeps its state across a
      * PMD reset exactly as it does across a real one. Only what the CPU had in
-     * flight is forgotten. */
-    tx.clear();
+     * flight is forgotten -- not a DBC reply on its way out, nor a ROM push
+     * in progress, which FujiNet carries on with. */
+    {
+        size_t w = 0;
+        for (size_t i = 0; i < tx.size(); i++)
+            if (txFrame[i]) {
+                tx[w] = tx[i];
+                txFrame[w++] = 1;
+            }
+        tx.resize(w);
+        txFrame.resize(w);
+    }
     rx.clear();
     rxPos = 0;
-    monIndex = 0;
     awaitingReply = false;
-    if (state == ST_LOADING)
-        EndRomLoad(false);
     UpdatePending();
 }
 
@@ -285,16 +266,18 @@ void PmdBecker::Drop(const char *why)
     if ((sock_t)fd != SOCK_INVALID)
         sock_close((sock_t)fd);
     fd = (long long)SOCK_INVALID;
-    if (state == ST_LOADING)
-        EndRomLoad(false);
     state = ST_DOWN;
     linkUp.store(false);
     retryAtMs = now_ms() + RETRY_MS;
     tx.clear();
+    txFrame.clear();
     rx.clear();
     rxPos = 0;
     awaitingReply = false;
-    monIndex = 0;
+    dbc_demux_reset(&demux);
+    if (dbc_rx_open(&dbcRx))
+        fprintf(stderr, "pmd85 becker: ROM module push cut off with the link\n");
+    dbc_rx_reset(&dbcRx);
     UpdatePending();
 }
 
@@ -332,38 +315,54 @@ long PmdBecker::WriteSock(const uint8_t *buf, size_t len)
     return -1;
 }
 
-/* Send what the CPU has written. True when nothing is left to send. */
+/* Send what is queued: the CPU's bytes and our DBC replies, in order. True
+ * when nothing is left to send. */
 bool PmdBecker::Flush()
 {
-    if (state != ST_UP && state != ST_LOADING) return tx.empty();
+    if (state != ST_UP) return tx.empty();
     while (!tx.empty()) {
         long n = WriteSock(tx.data(), tx.size());
         if (n <= 0) return false;
-        trace(1, tx.data(), (size_t)n);
+        /* the trace is the CPU's DriveWire: leave the replies out */
+        for (size_t i = 0; i < (size_t)n;) {
+            size_t j = i;
+            while (j < (size_t)n && txFrame[j] == txFrame[i]) j++;
+            if (!txFrame[i]) trace(1, tx.data() + i, j - i);
+            i = j;
+        }
         tx.erase(tx.begin(), tx.begin() + n);
+        txFrame.erase(txFrame.begin(), txFrame.begin() + n);
     }
     return true;
 }
 
-/* Pull what FujiNet has sent into rx. True when something arrived. */
+/* Pull what FujiNet has sent: its DriveWire bytes into rx for the CPU, its
+ * DBC frames answered on the spot. True when the CPU got something. */
 bool PmdBecker::Receive(int waitMs)
 {
     uint8_t buf[4096];
-    bool got = false;
+    size_t before;
     if (state != ST_UP) return false;
     if (rxPos > 0 && rxPos == rx.size()) {
         rx.clear();
         rxPos = 0;
     }
+    before = rx.size();
     for (;;) {
         long n = ReadSock(buf, sizeof buf, waitMs);
         if (n <= 0) break;
-        rx.insert(rx.end(), buf, buf + n);
-        got = true;
+        dbc_demux_feed(&demux, buf, (size_t)n, now_ms(), OnCpuBytes, OnFrame, this);
         waitMs = 0;
         if ((size_t)n < sizeof buf) break;
     }
-    if (got) awaitingReply = false;
+    if (state != ST_UP) return false;   /* dropped: rx is gone */
+    dbc_demux_poll(&demux, now_ms(), OnCpuBytes, this);
+    /* a reply goes straight out: FujiNet waits for it */
+    if (!tx.empty() && txFrame.back())
+        Flush();
+    if (state != ST_UP) return false;
+    bool got = rx.size() > before;
+    if (got) awaitingReply = false;   /* a DBC frame is no reply for the CPU */
     UpdatePending();
     return got;
 }
@@ -398,28 +397,17 @@ void PmdBecker::WriteToDevice(BYTE p, BYTE value, int)
 {
     if (p != PMD85_BECKER_DATA)
         return;
-    if (state == ST_LOADING) {
-        held.push_back(value);
-        return;
-    }
     if (state != ST_UP)
         return;  /* nothing on the other end: the byte is lost, as on a cable */
     tx.push_back(value);
+    txFrame.push_back(0);
     awaitingReply = true;
-    if (MonitorByte(value, false)) {
-        BeginRomLoad();
-        return;
-    }
     if (tx.size() >= 512)
         Flush();
 }
 
 BYTE PmdBecker::ReadFromDevice(BYTE p, int)
 {
-    if (state == ST_LOADING) {
-        RomLoadStep(0);
-        return 0x00;
-    }
     if (p == PMD85_BECKER_STATUS) {
         if (rxPos < rx.size())
             return 0x02;
@@ -444,9 +432,6 @@ BYTE PmdBecker::ReadFromDevice(BYTE p, int)
             uint8_t v = rx[rxPos++];
             trace(0, &v, 1);
             UpdatePending();
-            /* the sniffer needs the reply byte too; the pattern ends on an
-             * OUT, so this never completes a match itself */
-            MonitorByte(v, true);
             return v;
         }
         return 0x00;
@@ -467,156 +452,94 @@ void PmdBecker::FramePoll()
     case ST_UP:
         Flush();
         if (state == ST_UP) Receive(0);
+        if (state == ST_UP && dbc_rx_open(&dbcRx))
+            ServicePush(DBC_WAIT_MS);
         break;
-    case ST_LOADING:
-        RomLoadStep(ROM_WAIT_MS);
-        break;
     }
 }
 
-/* ---- ROM-module download ---------------------------------------------------- */
+/* ---- ROM modules pushed by FujiNet (DBC) -------------------------------------
+ * dbc_demux splits FujiNet's frames out of the stream (OnFrame), dbc_rx
+ * answers them and stages the image through the Sink* callbacks. */
 
-void PmdBecker::BeginRomLoad()
+/* A push is open: keep answering FujiNet's frames for up to budgetMs, so the
+ * push moves at socket speed and not at one block per video frame -- also
+ * when the CPU is not polling the port (FujiNet's startup mount-all). */
+void PmdBecker::ServicePush(int budgetMs)
 {
-    fprintf(stderr, "pmd85 becker: ROM module mount detected, downloading\n");
-    state = ST_LOADING;
-    romStep = RS_FLUSH;
-    romBlock = 0;
-    romOffset = 0;
-    romData.clear();
-    romBlockBuf.assign(ROM_BLOCK_SIZE, 0);
-    held.clear();
-    awaitingReply = false;
-    RomLoadStep(0);
+    long long deadline = now_ms() + budgetMs;
+    while (state == ST_UP && dbc_rx_open(&dbcRx)) {
+        long long left = deadline - now_ms();
+        if (left <= 0) break;
+        Flush();
+        if (state != ST_UP) break;
+        Receive(left < DBC_STEP_WAIT_MS ? (int)left : DBC_STEP_WAIT_MS);
+    }
 }
 
-void PmdBecker::EndRomLoad(bool ok)
+void PmdBecker::OnCpuBytes(void *ctx, const uint8_t *bytes, size_t n)
 {
-    if (ok && megaModule && !romData.empty()) {
-        megaModule->LoadImage((unsigned)romData.size(), romData.data());
-        romLastSize.store((int)romData.size());
-        romLoads.fetch_add(1);
-        fprintf(stderr, "pmd85 becker: ROM module loaded (%zu bytes)\n",
-                romData.size());
-    } else if (ok) {
-        fprintf(stderr, "pmd85 becker: ROM module downloaded but no MegaModule "
-                        "is inserted to take it\n");
-    } else {
-        fprintf(stderr, "pmd85 becker: ROM module download failed\n");
-    }
-    romData.clear();
-    romData.shrink_to_fit();
-    romBlockBuf.clear();
-    romBlockBuf.shrink_to_fit();
-    if (state == ST_LOADING) {
-        state = (sock_t)fd != SOCK_INVALID ? ST_UP : ST_DOWN;
-        /* what the CPU wrote while we had the link */
-        tx.insert(tx.end(), held.begin(), held.end());
-        if (!tx.empty()) awaitingReply = true;
-    }
-    held.clear();
+    PmdBecker *b = static_cast<PmdBecker *>(ctx);
+    b->rx.insert(b->rx.end(), bytes, bytes + n);
 }
 
-/* One non-blocking (or briefly waiting) step of the download state machine:
- * READEX drive 3, block n -> 32 KB -> our checksum -> FujiNet's result code;
- * 0 = more to come, 211 = end of image. */
-void PmdBecker::RomLoadStep(int waitMs)
+/* Queue the reply whole; Receive() flushes it before returning. */
+void PmdBecker::OnFrame(void *ctx, const dbc_packet *pkt, const uint8_t *wire, size_t n)
 {
-    long long deadline = now_ms() + waitMs;
-    for (;;) {
-        if (state != ST_LOADING) return;
-        long n = 0;
-        switch (romStep) {
-        case RS_FLUSH:
-            /* the mount command itself must reach FujiNet first */
-            if (!Flush())
-                break;
-            romCmd[0] = DW_OP_READEX;
-            romCmd[1] = ROM_DRIVE;
-            romCmd[2] = (uint8_t)(romBlock >> 16);
-            romCmd[3] = (uint8_t)(romBlock >> 8);
-            romCmd[4] = (uint8_t)romBlock;
-            romOffset = 0;
-            romStep = RS_CMD;
-            continue;
-        case RS_CMD:
-            n = WriteSock(romCmd + romOffset, sizeof romCmd - romOffset);
-            if (n < 0) return;
-            if (n > 0) trace(1, romCmd + romOffset, (size_t)n);
-            romOffset += (size_t)n;
-            if (romOffset == sizeof romCmd) {
-                romOffset = 0;
-                romStep = RS_BLOCK;
-                continue;
-            }
-            break;
-        case RS_BLOCK: {
-            int w = (int)(deadline - now_ms());
-            n = ReadSock(romBlockBuf.data() + romOffset,
-                         ROM_BLOCK_SIZE - romOffset, w > 0 ? w : 0);
-            if (n < 0) return;
-            if (n > 0) trace(0, romBlockBuf.data() + romOffset, (size_t)n);
-            romOffset += (size_t)n;
-            if (romOffset == ROM_BLOCK_SIZE) {
-                unsigned sum = 0;
-                for (size_t i = 0; i < ROM_BLOCK_SIZE; i++)
-                    sum += romBlockBuf[i];
-                romSum[0] = (uint8_t)(sum >> 8);
-                romSum[1] = (uint8_t)sum;
-                romOffset = 0;
-                romStep = RS_SUM;
-                continue;
-            }
-            break;
-        }
-        case RS_SUM:
-            n = WriteSock(romSum + romOffset, sizeof romSum - romOffset);
-            if (n < 0) return;
-            if (n > 0) trace(1, romSum + romOffset, (size_t)n);
-            romOffset += (size_t)n;
-            if (romOffset == sizeof romSum) {
-                romOffset = 0;
-                romStep = RS_RC;
-                continue;
-            }
-            break;
-        case RS_RC: {
-            uint8_t rc;
-            int w = (int)(deadline - now_ms());
-            n = ReadSock(&rc, 1, w > 0 ? w : 0);
-            if (n < 0) return;
-            if (n == 1) {
-                trace(0, &rc, 1);
-                if (rc == 0) {
-                    romData.insert(romData.end(), romBlockBuf.begin(),
-                                   romBlockBuf.end());
-                    romBlock++;
-                    if (romData.size() >= (size_t)MEGA_MODULE_MAX_PAGES * ROM_BLOCK_SIZE) {
-                        EndRomLoad(true);
-                        return;
-                    }
-                    romCmd[2] = (uint8_t)(romBlock >> 16);
-                    romCmd[3] = (uint8_t)(romBlock >> 8);
-                    romCmd[4] = (uint8_t)romBlock;
-                    romOffset = 0;
-                    romStep = RS_CMD;
-                    continue;
-                }
-                EndRomLoad(rc == DW_E_EOF);
-                return;
-            }
-            break;
-        }
-        }
-        /* waiting on the socket */
-        if (now_ms() >= deadline) return;
-        if (romStep == RS_BLOCK || romStep == RS_RC) continue;  /* ReadSock waited */
-        {
-            struct pollfd p;
-            p.fd = (sock_t)fd;
-            p.events = POLLOUT;
-            p.revents = 0;
-            poll(&p, 1, 1);
-        }
+    PmdBecker *b = static_cast<PmdBecker *>(ctx);
+    const bool was_open = dbc_rx_open(&b->dbcRx);
+    const uint8_t *reply = dbc_rx_handle(&b->dbcRx, pkt);
+    const bool ack = reply == DBC_ACK;
+    b->tx.insert(b->tx.end(), reply, reply + DBC_REPLY_LEN);
+    b->txFrame.insert(b->txFrame.end(), DBC_REPLY_LEN, 1);
+    if (pkt->command == DBC_SEGMENT_OPEN) {
+        if (ack)
+            fprintf(stderr, "pmd85 becker: ROM module push from FujiNet\n");
+        else
+            fprintf(stderr, "pmd85 becker: ROM module push refused%s\n",
+                    b->megaModule ? "" : " (no MegaModule inserted)");
+    } else if (pkt->command == DBC_SEGMENT_CLOSE && was_open && !ack) {
+        fprintf(stderr, "pmd85 becker: ROM module push failed\n");
+    } else if (pkt->command == DBC_SEGMENT_CLOSE && was_open && pkt->len > 0) {
+        fprintf(stderr, "pmd85 becker: ROM module push aborted by FujiNet\n");
     }
+}
+
+bool PmdBecker::SinkCanOpen(void *ctx)
+{
+    return static_cast<PmdBecker *>(ctx)->megaModule != nullptr;
+}
+
+bool PmdBecker::SinkBegin(void *ctx, uint32_t size)
+{
+    PmdBecker *b = static_cast<PmdBecker *>(ctx);
+    b->romData.clear();
+    if (size) b->romData.reserve(size);
+    return true;
+}
+
+bool PmdBecker::SinkAppend(void *ctx, const uint8_t *data, size_t n)
+{
+    PmdBecker *b = static_cast<PmdBecker *>(ctx);
+    b->romData.insert(b->romData.end(), data, data + n);
+    return true;
+}
+
+bool PmdBecker::SinkCommit(void *ctx)
+{
+    PmdBecker *b = static_cast<PmdBecker *>(ctx);
+    if (!b->megaModule || b->romData.empty() ||
+        !b->megaModule->LoadImage((unsigned)b->romData.size(), b->romData.data()))
+        return false;
+    b->romLastSize.store((int)b->romData.size());
+    b->romLoads.fetch_add(1);
+    fprintf(stderr, "pmd85 becker: ROM module loaded (%zu bytes)\n", b->romData.size());
+    return true;
+}
+
+void PmdBecker::SinkDiscard(void *ctx)
+{
+    PmdBecker *b = static_cast<PmdBecker *>(ctx);
+    b->romData.clear();
+    b->romData.shrink_to_fit();
 }

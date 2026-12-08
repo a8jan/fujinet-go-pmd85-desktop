@@ -18,7 +18,7 @@ Done (2026-11-16, first pass)
   reconfigure); pmd85_becker.cpp: Becker port (DriveWire/TCP 3Eh/3Fh) from
   the GPMD85Emulator becker-port WIP: lazy reconnect, non-blocking, a bounded
   reply wait so DriveWire transactions finish within a frame, and the
-  ROM-module download into the MegaModule.
+  ROM modules FujiNet pushes into the MegaModule (DBC, below).
 - Session (pmd85session.h): FujiNet first + listener wait, 50 Hz wall-clock
   pacing, frame store, settings, paths, embedded firmware (GPMD85Emulator
   rom/ + the FujiNet CONFIG loader module), media import, FujiNet port
@@ -41,7 +41,7 @@ Done (2026-11-16, first pass)
   to/frames, exec/read/write/IN/OUT breakpoints with conditions, registers
   and memory edits, memory map (ROM vs RAM via a derived probe), trace, I/O
   log, port names, chips view, symbols (EQU / z88dk .map), prompt, DriveWire
-  trace incl. the ROM-module download. 8080 disassembler (Intel or Z80
+  trace (DBC frames kept out of it). 8080 disassembler (Intel or Z80
   spelling), checked against GPMD85's tables. No upstream patch: accesses
   are decoded from the instruction in the host's per-instruction hook.
 - The FujiNet module is attached on every model with a module slot; the 2
@@ -248,6 +248,32 @@ Next
   Drive / OneDrive Authorize buttons do nothing there; the Atari 800 app and
   this one open the web UI in the browser instead. Its log/web windows also
   skip gtk_window_set_application (not grouped with the main window).
+- (done, 2026-12-08) ROM modules pushed by FujiNet (DBC), replacing the
+  pull download (the E2 F8 03 sniffer and READEX of drive 3): upstream
+  moved cartridge ROMs to a push (fujinet-firmware #2490, draft PR #2491).
+  core/pmd85/dbc.{h,c} is the protocol on its own, in C with no emulator
+  deps, for pmd85pico's romload and GPMD85Emulator's BeckerPort to take:
+  frame decode/encode, the stream demux (frames out, DriveWire to the
+  CPU), the OPEN/WRITE/CLOSE/RESET receiver over a staging sink.
+  PmdBecker feeds every received byte through it, queues each ACK/NAK
+  whole in tx (kept out of the DriveWire trace), and FramePoll answers an
+  open push for up to 15 ms a frame. Against the pmd85-dbc-dev FujiNet
+  (BoIP), from DriveWire MOUNT_IMAGE: 32 KB in 17 ms, 512 KB in 77 ms,
+  read back right through the module's 8255, DriveWire fine either side.
+  Tests: dbc_test (vectors from the firmware's encoder, splits, escapes,
+  pass-through, the 50 ms timeout, the receiver's ACK/NAK rules),
+  becker_test (a push over a socket, the module read back via its 8255).
+  Open:
+  - The FUJINET_COMMIT pin (0c9f00c16) predates the push, so with the
+    built-in FujiNet a ROM mount from CONFIG now loads nothing. Mounting
+    needs an external FujiNet with the push (the local pmd85-dbc-dev build)
+    until the pin moves to a firmware with it; FUJINET_SRC builds against
+    that firmware may need tools/fujinet/build-fujinet-desktop.sh's patches
+    updated.
+  - (done) RomMegaModule::LoadRom (upstream, unmodified) fills only the
+    pages a new image covers, so a smaller image left the previous one's
+    later pages selectable. pmd85_mega.h's PmdMegaModule::LoadImage releases
+    them (they read FFh, as on a new module); the host and the push use it.
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic

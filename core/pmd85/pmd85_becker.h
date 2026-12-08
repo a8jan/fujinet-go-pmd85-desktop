@@ -13,17 +13,19 @@
  * restarted) is retried in the background, and the machine simply sees no data
  * until it is.
  *
- * ROM-module download. FujiNet CONFIG for the PMD mounts a ROM module image
- * (.rmm/.mrm) with the FujiNet command E2 F8 03 <slot>. The device watches the
- * CPU's traffic for that sequence; when it sees it, it takes the link over,
- * reads drive 3 from FujiNet itself in 32 KB READEX blocks (FujiNet's MRM media
- * type serves 32 KB blocks for exactly this) until DriveWire EOF, and loads
- * the result into the MegaModule. Whatever the CPU writes meanwhile is held
- * and sent afterwards. This is the protocol of the GPMD85Emulator becker-port
- * branch (BeckerPort.cpp), restructured for a non-blocking, emulator-thread-
- * driven host.
+ * ROM modules are pushed by FujiNet (DBC). When a ROM module image
+ * (.rmm/.mrm) is mounted -- by CONFIG, or by FujiNet's own mount-all -- FujiNet
+ * pushes it to the cartridge companion on this same link: SLIP-framed FujiBus
+ * packets interleaved with the DriveWire replies, each answered with an ACK or
+ * a NAK (dbc.h has the protocol). The device splits the frames out of the
+ * stream, so the CPU never sees them, stages the image and loads it into the
+ * MegaModule on the final CLOSE. The CPU runs on meanwhile; nothing takes the
+ * link over. While a push is open, FramePoll() keeps answering within a
+ * per-frame budget, so a push goes at socket speed whether or not the CPU is
+ * polling the port.
  *
- * Emulator thread only, except LinkUp()/RxPending(), which are atomics.
+ * Emulator thread only, except LinkUp()/RxPending()/RomLoads(), which are
+ * atomics.
  *
  * Copyright (C) 2024-2026 Jan Krupa, FujiNet Go contributors
  * SPDX-License-Identifier: MIT
@@ -58,6 +60,7 @@
 
 #include "PeripheralDevice.h"
 #include "pmd85_mega.h"
+#include "dbc.h"
 
 #define PMD85_BECKER_ADR    0x3E
 #define PMD85_BECKER_MASK   0xFE
@@ -76,11 +79,13 @@ public:
     virtual void WriteToDevice(BYTE port, BYTE value, int ticks) override;
     virtual BYTE ReadFromDevice(BYTE port, int ticks) override;
 
-    /* Where a downloaded ROM module goes; NULL when no MegaModule is in. */
+    /* Where a pushed ROM module goes; NULL when no MegaModule is in (FujiNet's
+     * pushes are then refused). */
     void SetMegaModule(PmdMegaModule *mega) { megaModule = mega; }
 
     /* Once per frame, before the frame runs: connect/retry, flush, receive,
-     * and advance a ROM download; also refills the per-frame wait budget. */
+     * and keep an open ROM push moving; also refills the per-frame wait
+     * budget. */
     void FramePoll();
 
     bool LinkUp() const { return linkUp.load(std::memory_order_relaxed); }
@@ -93,8 +98,7 @@ public:
     static void SetTrace(TraceFn fn);
 
 private:
-    enum State { ST_DOWN, ST_CONNECTING, ST_UP, ST_LOADING };
-    enum RomStep { RS_FLUSH, RS_CMD, RS_BLOCK, RS_SUM, RS_RC };
+    enum State { ST_DOWN, ST_CONNECTING, ST_UP };
 
     std::string host;
     int port;
@@ -102,8 +106,12 @@ private:
     long long fd;            /* socket handle (SOCKET on Windows) */
     long long retryAtMs;
 
-    std::vector<uint8_t> tx;       /* CPU -> FujiNet, not yet sent */
-    std::vector<uint8_t> held;     /* CPU writes during a ROM download */
+    /* PMD -> FujiNet, not yet sent: the CPU's bytes and our DBC replies, in
+     * the order they go out; txFrame marks the reply bytes (1), which are
+     * queued whole, so no CPU byte can land inside one, and are not traced
+     * as the CPU's */
+    std::vector<uint8_t> tx;
+    std::vector<uint8_t> txFrame;
     std::vector<uint8_t> rx;       /* FujiNet -> CPU, not yet read */
     size_t rxPos;
 
@@ -111,15 +119,10 @@ private:
     bool awaitingReply;      /* sent something, nothing back yet */
     long long waitBudgetUs;  /* how long the CPU may stall on replies this frame */
 
-    /* the mount-ROM-module sniffer */
-    int monIndex;
-    /* the download */
-    RomStep romStep;
-    int romBlock;
-    size_t romOffset;
-    uint8_t romCmd[5];
-    uint8_t romSum[2];
-    std::vector<uint8_t> romBlockBuf;
+    /* the ROM push: the frames split out of the stream, the protocol, and
+     * the image being staged */
+    dbc_demux demux;
+    dbc_rx dbcRx;
     std::vector<uint8_t> romData;
     PmdMegaModule *megaModule;
 
@@ -134,13 +137,19 @@ private:
     bool Flush();
     bool Receive(int waitMs);
     void Pump(bool mayWait);
-    bool MonitorByte(int value, bool input);
-    void BeginRomLoad();
-    void RomLoadStep(int waitMs);
-    void EndRomLoad(bool ok);
+    void ServicePush(int budgetMs);
     long ReadSock(uint8_t *buf, size_t len, int waitMs);
     long WriteSock(const uint8_t *buf, size_t len);
     void UpdatePending();
+
+    /* dbc_demux / dbc_sink callbacks */
+    static void OnCpuBytes(void *ctx, const uint8_t *bytes, size_t n);
+    static void OnFrame(void *ctx, const dbc_packet *pkt, const uint8_t *wire, size_t n);
+    static bool SinkCanOpen(void *ctx);
+    static bool SinkBegin(void *ctx, uint32_t size);
+    static bool SinkAppend(void *ctx, const uint8_t *data, size_t n);
+    static bool SinkCommit(void *ctx);
+    static void SinkDiscard(void *ctx);
 };
 
 #endif /* PMD85_BECKER_H */

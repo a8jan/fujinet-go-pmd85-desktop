@@ -2,9 +2,11 @@
  * dwtrace -- DriveWire bytes into the FujiNet tab's entries. See dwtrace.h.
  *
  * Every exchange is a run of segments that alternate direction, starting
- * with the PMD: READEX is 5 bytes out, the sector back (256 bytes, or a
- * 32 KB ROM-module block), 2 out (the checksum), 1 back (the status). segment() knows the lengths per opcode; FUJI, NET and
- * anything unknown are one variable segment each way.
+ * with the PMD: READEX is 5 bytes out, the sector back (256 bytes), 2 out
+ * (the checksum), 1 back (the status). segment() knows the lengths per
+ * opcode; FUJI, NET and anything unknown are one variable segment each way.
+ * ROM modules FujiNet pushes (DBC frames) are not DriveWire: the Becker port
+ * splits them out of the stream first and never feeds them here.
  *
  * Copyright (C) 2026 Thomas Cherryhomes, FujiNet Go contributors
  * SPDX-License-Identifier: GPL-3.0-or-later

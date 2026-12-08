@@ -149,6 +149,12 @@ Preferences ▸ FujiNet ▸ Use an external FujiNet skips the built-in one and
 connects the Becker port to a FujiNet elsewhere, e.g. fujinet-pc built for
 the COCO target, at the address you enter (`host:port`, 65505 by default).
 
+ROM modules (`.rmm`, `.mrm`) mounted in CONFIG reach the MegaModule the way
+FujiNet now delivers cartridge ROMs: it pushes them over the same link
+(fujinet-firmware #2490/#2491). The built-in FujiNet is still pinned to a
+firmware from before that, so until the pin moves, mounting a ROM module
+needs an external FujiNet that pushes them.
+
 ## Building
 
     cmake -B build -G Ninja

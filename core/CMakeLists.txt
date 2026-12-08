@@ -27,6 +27,7 @@ add_library(gpmd85_core STATIC
   ${GPMD85_SAA_SOURCES}
   pmd85/pmd85_host.cpp
   pmd85/pmd85_becker.cpp
+  pmd85/dbc.c
   pmd85/pmd85_shim.cpp
 )
 set_target_properties(gpmd85_core PROPERTIES
@@ -168,6 +169,11 @@ target_link_libraries(boot_smoke pmd85session)
 target_include_directories(boot_smoke PRIVATE src)
 add_test(NAME boot_smoke COMMAND boot_smoke)
 set_tests_properties(boot_smoke PROPERTIES SKIP_RETURN_CODE 77)
+
+# The DBC protocol module alone: frames, the stream demux, the push protocol.
+add_executable(dbc_test tests/dbc_test.c pmd85/dbc.c)
+target_include_directories(dbc_test PRIVATE pmd85)
+add_test(NAME dbc COMMAND dbc_test)
 
 add_executable(becker_test tests/becker_test.cpp)
 target_link_libraries(becker_test pmd85session)

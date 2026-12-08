@@ -2277,7 +2277,7 @@ int pmd85debug_fujinet_state(pmd85debug *d, char *dst, int dstsz)
                  "PMD \xe2\x86\x92 FujiNet   %llu B\n"
                  "FujiNet \xe2\x86\x92 PMD   %llu B\n"
                  "Exchanges       %llu\n"
-                 "ROM downloads   %d\n"
+                 "ROM pushes      %d\n"
                  "\n"
                  "In progress     %s\n",
                  pmd85session_becker_endpoint(d->s),

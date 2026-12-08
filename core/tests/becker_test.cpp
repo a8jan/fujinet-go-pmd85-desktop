@@ -5,10 +5,14 @@
  *   2. bytes the CPU writes to 3Fh reach the server, and the server's reply
  *      is visible through the status port (3Eh bit 1) and readable from 3Fh
  *      -- within the same "frame", thanks to the reply wait;
- *   3. the FujiNet mount-ROM-module sequence (E2 00, reply 01, E2 F8 03 n)
- *      makes it take the link over and READEX drive 3 in 32 KB blocks until
- *      DriveWire EOF, checksum each, and load the result into the
- *      MegaModule -- then hand the link back with the CPU's held bytes;
+ *   3. FujiNet pushing a ROM module (DBC frames: OPEN, 128 WRITEs, CLOSE)
+ *      in among its DriveWire bytes, some frames split across send()s: every
+ *      frame is answered with exactly the ACK bytes, the CPU's bytes go out
+ *      before a reply and never inside one, the CPU reads only the DriveWire
+ *      bytes, in order, and the MegaModule ends up with exactly the image --
+ *      all from FramePoll alone, the CPU not polling the port. Then a
+ *      refused OPEN (exactly the NAK bytes), a push with no MegaModule, and
+ *      an aborted push, which leave the module as it was;
  *   4. a server that goes away is reconnected to.
  *
  * Exit 77 (skip) when loopback sockets are unavailable.
@@ -26,6 +30,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -78,6 +83,40 @@ static bool cpu_wait_data(PmdBecker &b, int frames)
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     return false;
+}
+
+static void send_all(int fd, const uint8_t *b, size_t n)
+{
+    while (n > 0) {
+        ssize_t w = send(fd, b, n, 0);
+        if (w <= 0) return;
+        b += w;
+        n -= (size_t)w;
+    }
+}
+
+/* One DBC reply from the device; any CPU bytes ahead of it into cpu. */
+static bool read_reply(int fd, uint8_t reply[DBC_REPLY_LEN], std::vector<uint8_t> &cpu)
+{
+    uint8_t b;
+    for (;;) {
+        if (!read_n(fd, &b, 1)) return false;
+        if (b == 0xC0) break;
+        cpu.push_back(b);
+    }
+    reply[0] = b;
+    return read_n(fd, reply + 1, DBC_REPLY_LEN - 1);
+}
+
+/* A byte of the MegaModule through its 8255, as the PMD reads it: B the low
+ * address, C the high, A the data. */
+static uint8_t mega_peek(PmdMegaModule &m, int page, unsigned addr)
+{
+    m.WriteToDevice(MEGA_MODULE_ADR, (BYTE)page, 0);
+    m.WriteToDevice(ROM_MODULE_REG_CWR, 0x90, 0);   /* A in, B and C out */
+    m.WriteToDevice(ROM_MODULE_REG_B, (BYTE)addr, 0);
+    m.WriteToDevice(ROM_MODULE_REG_C, (BYTE)(addr >> 8), 0);
+    return m.ReadFromDevice(ROM_MODULE_REG_A, 0);
 }
 
 static bool wait_link(PmdBecker &b, int frames)
@@ -136,73 +175,212 @@ int main()
         server.join();
     }
 
-    /* ---- 3. a ROM-module download: two 32 KB pages ---- */
+    /* ---- 3. FujiNet pushes a ROM module ---- */
     {
-        std::atomic<int> blocks_served{0};
-        std::atomic<bool> server_ok{true};
-        std::vector<uint8_t> after;
+        const size_t SIZE = 65536;
+        std::vector<uint8_t> img(SIZE);
+        for (size_t i = 0; i < SIZE; i++)
+            img[i] = (uint8_t)(i * 7 + (i >> 15));   /* has C0 and DB in it */
+
+        std::atomic<bool> done{false};
+        std::atomic<int> bad_replies{0}, replies{0};
+        std::vector<uint8_t> cpu_seen;
+        uint8_t nak_reply[DBC_REPLY_LEN] = {0}, nomod_reply[DBC_REPLY_LEN] = {0};
+        uint8_t abort_reply[3][DBC_REPLY_LEN] = {{0}};
+        /* the server's progress: 1 pushed, 2 the size-0 OPEN answered, 3 the
+         * no-module OPEN answered, 4 the abort answered, 5 a smaller
+         * image pushed; go lets it on to the no-module step once the module
+         * is out, go2 to the smaller image once the abort is checked */
+        std::atomic<int> stage{0};
+        std::atomic<bool> go{false}, go2{false};
+        uint8_t small_reply[3][DBC_REPLY_LEN] = {{0}};
+
         std::thread server([&] {
-            uint8_t b[8];
-            /* the CPU's E2 00 */
-            if (!read_n(cfd, b, 2) || b[0] != 0xE2 || b[1] != 0x00) { server_ok = false; return; }
-            uint8_t st = 0x01;
-            send(cfd, &st, 1, 0);
-            /* E2 F8 03 05 */
-            if (!read_n(cfd, b, 4) || b[0] != 0xE2 || b[1] != 0xF8 || b[2] != 0x03) { server_ok = false; return; }
-            for (int blk = 0;; blk++) {
-                uint8_t cmd[5];
-                if (!read_n(cfd, cmd, 5)) { server_ok = false; return; }
-                int lsn = (cmd[2] << 16) | (cmd[3] << 8) | cmd[4];
-                if (cmd[0] != 0xD2 || cmd[1] != 3 || lsn != blk) { server_ok = false; return; }
-                std::vector<uint8_t> data(32768, 0xFF);
-                bool eof = blk == 2;
-                if (!eof)
-                    for (size_t i = 0; i < data.size(); i++)
-                        data[i] = (uint8_t)(i * 7 + blk);
-                send(cfd, data.data(), data.size(), 0);
-                uint8_t sum[2];
-                if (!read_n(cfd, sum, 2)) { server_ok = false; return; }
-                unsigned want = 0;
-                for (uint8_t v : data) want += v;
-                if (sum[0] != (uint8_t)(want >> 8) || sum[1] != (uint8_t)want) { server_ok = false; return; }
-                uint8_t rc = eof ? 211 : 0;
-                send(cfd, &rc, 1, 0);
-                if (eof) break;
-                blocks_served++;
+            uint8_t w[DBC_MAX_WIRE], r[DBC_REPLY_LEN];
+            const uint8_t dw_before[] = { 0x31, 0x32 }, dw_mid = 0x33, dw_after = 0x34;
+            auto frame = [&](int n, bool split) {
+                if (split) {
+                    send_all(cfd, w, (size_t)n / 2);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    send_all(cfd, w + n / 2, (size_t)(n - n / 2));
+                } else {
+                    send_all(cfd, w, (size_t)n);
+                }
+                if (!read_reply(cfd, r, cpu_seen)) { bad_replies++; return false; }
+                replies++;
+                return true;
+            };
+            auto ack = [&] { if (memcmp(r, DBC_ACK, DBC_REPLY_LEN)) bad_replies++; };
+            uint32_t seg = 0;
+            uint8_t od[5];
+            auto set_size = [&](uint32_t s) {
+                od[0] = 0;   /* an image, not mapper info */
+                for (int i = 0; i < 4; i++) od[1 + i] = (uint8_t)(s >> (8 * i));
+            };
+            /* FujiNet writes each frame whole; the split halves below must
+             * not sit in Nagle's buffer waiting for a delayed ACK */
+            int on = 1;
+            setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+            set_size((uint32_t)SIZE);
+
+            send_all(cfd, dw_before, sizeof dw_before);
+            int n = dbc_encode(DBC_SEGMENT_OPEN, &seg, 1, 2, od, 5, w, sizeof w);
+            if (!frame(n, true)) return;
+            ack();
+            for (size_t b = 0; b < SIZE / 512; b++) {
+                n = dbc_encode(DBC_SEGMENT_WRITE, nullptr, 0, 0, img.data() + b * 512, 512,
+                               w, sizeof w);
+                if (b == 10) {
+                    /* a DriveWire byte for the CPU right in front of a frame */
+                    memmove(w + 1, w, (size_t)n);
+                    w[0] = dw_mid;
+                    n++;
+                }
+                if (!frame(n, b % 16 == 3)) return;
+                ack();
             }
-            /* then whatever the CPU wrote during the download */
-            uint8_t held[2];
-            if (read_n(cfd, held, 2)) after.assign(held, held + 2);
+            n = dbc_encode(DBC_SEGMENT_CLOSE, nullptr, 0, 0, nullptr, 0, w, sizeof w);
+            if (!frame(n, true)) return;
+            ack();
+            send_all(cfd, &dw_after, 1);
+            stage = 1;
+
+            /* refused: size 0 */
+            set_size(0);
+            n = dbc_encode(DBC_SEGMENT_OPEN, &seg, 1, 2, od, 5, w, sizeof w);
+            if (!frame(n, false)) return;
+            memcpy(nak_reply, r, sizeof r);
+            stage = 2;
+
+            /* refused: no MegaModule (the main thread takes it out) */
+            while (!go) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            set_size(32768);
+            n = dbc_encode(DBC_SEGMENT_OPEN, &seg, 1, 2, od, 5, w, sizeof w);
+            if (!frame(n, false)) return;
+            memcpy(nomod_reply, r, sizeof r);
+            stage = 3;
+            while (go) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+            /* aborted: OPEN 32 KB, one block of zeros, CLOSE 01 */
+            n = dbc_encode(DBC_SEGMENT_OPEN, &seg, 1, 2, od, 5, w, sizeof w);
+            if (!frame(n, false)) return;
+            memcpy(abort_reply[0], r, sizeof r);
+            std::vector<uint8_t> zeros(512, 0);
+            n = dbc_encode(DBC_SEGMENT_WRITE, nullptr, 0, 0, zeros.data(), 512, w, sizeof w);
+            if (!frame(n, false)) return;
+            memcpy(abort_reply[1], r, sizeof r);
+            const uint8_t one = 0x01;
+            n = dbc_encode(DBC_SEGMENT_CLOSE, nullptr, 0, 0, &one, 1, w, sizeof w);
+            if (!frame(n, false)) return;
+            memcpy(abort_reply[2], r, sizeof r);
+            stage = 4;
+
+            /* a smaller image after the 64 KB one: 32 KB of 77h */
+            while (!go2) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            set_size(32768);
+            n = dbc_encode(DBC_SEGMENT_OPEN, &seg, 1, 2, od, 5, w, sizeof w);
+            if (!frame(n, false)) return;
+            memcpy(small_reply[0], r, sizeof r);
+            std::vector<uint8_t> sevens(512, 0x77);
+            for (int b = 0; b < 64; b++) {
+                n = dbc_encode(DBC_SEGMENT_WRITE, nullptr, 0, 0, sevens.data(), 512, w, sizeof w);
+                if (!frame(n, false)) return;
+                if (memcmp(r, DBC_ACK, DBC_REPLY_LEN)) memcpy(small_reply[1], r, sizeof r);
+            }
+            n = dbc_encode(DBC_SEGMENT_CLOSE, nullptr, 0, 0, nullptr, 0, w, sizeof w);
+            if (!frame(n, false)) return;
+            memcpy(small_reply[2], r, sizeof r);
+            done = true;
+            stage = 5;
         });
 
-        becker.WriteToDevice(PMD85_BECKER_DATA, 0xE2, 0);
-        becker.WriteToDevice(PMD85_BECKER_DATA, 0x00, 0);
-        CHECK(cpu_wait_data(becker, 50), "no status reply");
-        CHECK(becker.ReadFromDevice(PMD85_BECKER_DATA, 0) == 0x01, "status reply");
-        for (uint8_t v : { 0xE2, 0xF8, 0x03, 0x05 })
-            becker.WriteToDevice(PMD85_BECKER_DATA, v, 0);
-        /* the CPU keeps going while the download runs */
-        becker.WriteToDevice(PMD85_BECKER_DATA, 0x11, 0);
-        becker.WriteToDevice(PMD85_BECKER_DATA, 0x22, 0);
-        int loads = 0, last = 0;
-        for (int f = 0; f < 200 && loads == 0; f++) {
-            becker.FramePoll();
-            CHECK(becker.ReadFromDevice(PMD85_BECKER_STATUS, 0) == 0x00 || becker.RomLoads(nullptr),
-                  "data visible to the CPU during the download");
-            loads = becker.RomLoads(&last);
-            if (!loads) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-        for (int f = 0; f < 20; f++) becker.FramePoll();  /* flush the held bytes */
-        server.join();
-        CHECK(server_ok, "the download did not follow the protocol");
-        CHECK(blocks_served == 2, "%d blocks served", blocks_served.load());
-        CHECK(loads == 1 && last == 65536, "loads %d, last %d", loads, last);
-        CHECK(after.size() == 2 && after[0] == 0x11 && after[1] == 0x22,
-              "held CPU bytes not sent after the download");
+        /* the CPU has something on its way out as the push starts */
+        becker.WriteToDevice(PMD85_BECKER_DATA, 0x51, 0);
+        becker.WriteToDevice(PMD85_BECKER_DATA, 0x52, 0);
 
-        /* the MegaModule has it: page 1, offset 3 through the module's 8255 */
-        mega.WriteToDevice(MEGA_MODULE_ADR, 1, 0);
-        CHECK(mega.GetCurrentPage() == 1, "page select");
+        /* only FramePoll, as when FujiNet pushes at its startup mount-all: a
+         * frame poll, then the ~5 ms the emulator would spend elsewhere */
+        int frames = 0, loads = 0, last = 0, busy = 0;
+        auto t0 = std::chrono::steady_clock::now();
+        for (; frames < 2000 && stage < 1; frames++) {
+            auto f0 = std::chrono::steady_clock::now();
+            becker.FramePoll();
+            if (std::chrono::steady_clock::now() - f0 > std::chrono::milliseconds(1))
+                busy++;   /* the poll spent time on the push */
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        loads = becker.RomLoads(&last);
+        CHECK(stage >= 1, "the push did not finish in %d frames", frames);
+        CHECK(busy <= 20, "the push took %d frames of servicing", busy);
+        CHECK(bad_replies == 0, "%d replies were not exactly ACK", bad_replies.load());
+        CHECK(loads == 1 && last == (int)SIZE, "loads %d, last %d", loads, last);
+        CHECK(cpu_seen.size() == 2 && cpu_seen[0] == 0x51 && cpu_seen[1] == 0x52,
+              "the CPU's bytes did not reach FujiNet before the replies (%zu)", cpu_seen.size());
+        std::fprintf(stderr, "becker: 64 KB pushed in %d frame polls (%d busy), %.2f s\n",
+                     frames, busy, secs);
+
+        /* the CPU reads exactly the DriveWire bytes, in order */
+        {
+            const uint8_t want[] = { 0x31, 0x32, 0x33, 0x34 };
+            std::vector<uint8_t> got;
+            for (int i = 0; i < 4; i++) {
+                if (!(becker.ReadFromDevice(PMD85_BECKER_STATUS, 0) & 0x02))
+                    cpu_wait_data(becker, 50);
+                got.push_back(becker.ReadFromDevice(PMD85_BECKER_DATA, 0));
+            }
+            CHECK(memcmp(got.data(), want, 4) == 0, "the CPU read %02X %02X %02X %02X",
+                  got[0], got[1], got[2], got[3]);
+            CHECK(!(becker.ReadFromDevice(PMD85_BECKER_STATUS, 0) & 0x02),
+                  "the CPU has more than the DriveWire bytes");
+        }
+
+        /* the image, through the module's 8255 */
+        {
+            bool same = true;
+            for (unsigned a = 0; a < 32768 && same; a += 97)
+                same = mega_peek(mega, 0, a) == img[a] && mega_peek(mega, 1, a) == img[32768 + a];
+            same = same && mega_peek(mega, 1, 32767) == img[65535];
+            CHECK(same, "the MegaModule does not hold the pushed image");
+        }
+
+        /* refused, no module, aborted */
+        auto poll_until = [&](int want) {
+            for (int f = 0; f < 500 && stage < want; f++) {
+                becker.FramePoll();
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        };
+        poll_until(2);
+        becker.SetMegaModule(nullptr);
+        go = true;
+        poll_until(3);
+        becker.SetMegaModule(&mega);
+        go = false;
+        poll_until(4);
+        CHECK(mega_peek(mega, 0, 0) == img[0] && mega_peek(mega, 1, 0) == img[32768],
+              "an aborted push changed the module");
+        go2 = true;
+        poll_until(5);
+        if (stage < 5) shutdown(cfd, SHUT_RDWR);   /* unblock the server */
+        server.join();
+        CHECK(memcmp(nak_reply, DBC_NAK, DBC_REPLY_LEN) == 0, "OPEN of size 0 not answered with NAK");
+        CHECK(memcmp(nomod_reply, DBC_NAK, DBC_REPLY_LEN) == 0, "OPEN with no MegaModule not NAKed");
+        CHECK(done && !memcmp(abort_reply[0], DBC_ACK, DBC_REPLY_LEN) &&
+              !memcmp(abort_reply[1], DBC_ACK, DBC_REPLY_LEN) &&
+              !memcmp(abort_reply[2], DBC_ACK, DBC_REPLY_LEN), "the aborted push was not ACKed");
+        CHECK(becker.RomLoads(&last) == 2 && last == 32768,
+              "a refused or aborted push loaded something, or the smaller one did not");
+        CHECK(!memcmp(small_reply[0], DBC_ACK, DBC_REPLY_LEN) &&
+              small_reply[1][0] == 0 && !memcmp(small_reply[2], DBC_ACK, DBC_REPLY_LEN),
+              "the smaller push was not ACKed");
+        /* the smaller image is all there is: page 1 is gone, not the old one */
+        CHECK(mega_peek(mega, 0, 0) == 0x77 && mega_peek(mega, 0, 32767) == 0x77,
+              "the smaller image is not in page 0");
+        CHECK(mega_peek(mega, 1, 0) == 0xFF && mega_peek(mega, 1, 1000) == 0xFF,
+              "page 1 still holds the previous image (%02X)", mega_peek(mega, 1, 0));
+        CHECK(!(becker.ReadFromDevice(PMD85_BECKER_STATUS, 0) & 0x02),
+              "frame bytes reached the CPU");
     }
 
     /* ---- 4. the server goes away and comes back ---- */

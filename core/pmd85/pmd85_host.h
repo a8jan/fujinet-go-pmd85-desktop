@@ -198,8 +198,8 @@ typedef void (*Pmd85BeckerTrace)(int dir, const uint8_t *buf, size_t len);
 void pmd85host_set_becker_trace(Pmd85BeckerTrace fn);
 int  pmd85host_becker_link_up(void);     /* any thread */
 int  pmd85host_becker_rx_pending(void);  /* any thread */
-/* ROM-module downloads over the link: how many completed since start, and
- * the size of the last one. Any thread. */
+/* ROM modules FujiNet pushed over the link and the MegaModule took: how many
+ * since start, and the size of the last one. Any thread. */
 int  pmd85host_becker_rom_loads(int *last_size);
 
 /* --- the PMD 32 disk drive -------------------------------------------------------
