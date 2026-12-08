@@ -30,7 +30,7 @@
 #include <unistd.h>
 
 #include "pmd85_becker.h"
-#include "RomMegaModule.h"
+#include "pmd85_mega.h"
 
 static int failures;
 #define CHECK(cond, ...) do { if (!(cond)) { std::fprintf(stderr, "FAIL: " __VA_ARGS__); std::fputc('\n', stderr); failures++; } } while (0)
@@ -98,7 +98,7 @@ int main()
         return 77;
     }
 
-    RomMegaModule mega;
+    PmdMegaModule mega;
     PmdBecker becker("127.0.0.1", port);
     becker.SetMegaModule(&mega);
 

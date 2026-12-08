@@ -493,7 +493,7 @@ void PmdBecker::BeginRomLoad()
 void PmdBecker::EndRomLoad(bool ok)
 {
     if (ok && megaModule && !romData.empty()) {
-        megaModule->LoadRom((unsigned)romData.size(), romData.data());
+        megaModule->LoadImage((unsigned)romData.size(), romData.data());
         romLastSize.store((int)romData.size());
         romLoads.fetch_add(1);
         fprintf(stderr, "pmd85 becker: ROM module loaded (%zu bytes)\n",

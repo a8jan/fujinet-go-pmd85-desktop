@@ -52,7 +52,7 @@
 #include "Mouse602.h"
 #include "Pmd32.h"
 #include "RomModule.h"
-#include "RomMegaModule.h"
+#include "pmd85_mega.h"
 #include "TapeBrowser.h"
 #include "Emulator.h"   /* the shim's TSettings: the deck's four settings */
 #include "macros8080.h" /* FLAG_Z, FLAG_CY for the flash-load traps */
@@ -549,7 +549,7 @@ public:
     CSAASound *saa;     /* the SAA1099 that mif85 made (see ~PmdMachine) */
     Pmd32 *pmd32;
     RomModule *romModule;
-    RomMegaModule *megaModule;
+    PmdMegaModule *megaModule;
     PmdBecker *becker;
     PmdJoystick *joystick;
     PmdMixer mixer;
@@ -816,7 +816,7 @@ void PmdMachine::InsertRomPack()
 void PmdMachine::InsertMegaModule()
 {
     /* TEmulator::InsertRomMegaModule */
-    megaModule = new RomMegaModule();
+    megaModule = new PmdMegaModule();
     romModule = megaModule;
     cpu->AddDevice(ROM_MODULE_ADR, ROM_MODULE_MASK, romModule, true);
     cpu->AddDevice(MEGA_MODULE_ADR, MEGA_MODULE_MASK, romModule, false);
@@ -834,7 +834,7 @@ void PmdMachine::InsertMegaModule()
     }
     std::vector<BYTE> buff((size_t)size, 0xFF);
     if (ReadFromFile(cfg.mrm, 0, (int)size, buff.data()) > 0) {
-        megaModule->LoadRom((unsigned)size, buff.data());
+        megaModule->LoadImage((unsigned)size, buff.data());
         megaSize = (int)size;
     }
     else

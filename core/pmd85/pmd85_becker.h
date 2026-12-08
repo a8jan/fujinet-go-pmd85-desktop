@@ -57,7 +57,7 @@
 #include <vector>
 
 #include "PeripheralDevice.h"
-#include "RomMegaModule.h"
+#include "pmd85_mega.h"
 
 #define PMD85_BECKER_ADR    0x3E
 #define PMD85_BECKER_MASK   0xFE
@@ -77,7 +77,7 @@ public:
     virtual BYTE ReadFromDevice(BYTE port, int ticks) override;
 
     /* Where a downloaded ROM module goes; NULL when no MegaModule is in. */
-    void SetMegaModule(RomMegaModule *mega) { megaModule = mega; }
+    void SetMegaModule(PmdMegaModule *mega) { megaModule = mega; }
 
     /* Once per frame, before the frame runs: connect/retry, flush, receive,
      * and advance a ROM download; also refills the per-frame wait budget. */
@@ -121,7 +121,7 @@ private:
     uint8_t romSum[2];
     std::vector<uint8_t> romBlockBuf;
     std::vector<uint8_t> romData;
-    RomMegaModule *megaModule;
+    PmdMegaModule *megaModule;
 
     std::atomic<bool> linkUp;
     std::atomic<int>  rxPending;
