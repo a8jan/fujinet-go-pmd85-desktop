@@ -71,6 +71,9 @@ class PmdBecker : public PeripheralDevice
 {
 public:
     typedef void (*TraceFn)(int dir, const uint8_t *buf, size_t len);
+    /* A DBC frame FujiNet sent (C0 to C0) and the reply it got. */
+    typedef void (*DbcTraceFn)(const uint8_t *frame, size_t n,
+                               const uint8_t *reply, size_t rn);
 
     PmdBecker(const char *host, int port);
     virtual ~PmdBecker();
@@ -96,6 +99,7 @@ public:
     }
 
     static void SetTrace(TraceFn fn);
+    static void SetDbcTrace(DbcTraceFn fn);
 
 private:
     enum State { ST_DOWN, ST_CONNECTING, ST_UP };

@@ -1833,6 +1833,7 @@ void pmd85host_core_run_frame(void)
 }
 
 void pmd85host_set_becker_trace(Pmd85BeckerTrace fn) { PmdBecker::SetTrace(fn); }
+void pmd85host_set_dbc_trace(Pmd85DbcTrace fn) { PmdBecker::SetDbcTrace(fn); }
 
 int pmd85host_becker_link_up(void) { return g_link_up.load(); }
 

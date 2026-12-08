@@ -196,6 +196,11 @@ void pmd85host_mouse(int x, int y, unsigned buttons, int inside);
  * the link (re)connected. Emulator thread; NULL turns it off. */
 typedef void (*Pmd85BeckerTrace)(int dir, const uint8_t *buf, size_t len);
 void pmd85host_set_becker_trace(Pmd85BeckerTrace fn);
+/* The ROM pushes on the same link: each DBC frame FujiNet sent (C0 to C0)
+ * and the reply it got. Emulator thread; NULL turns it off. */
+typedef void (*Pmd85DbcTrace)(const uint8_t *frame, size_t n,
+                              const uint8_t *reply, size_t rn);
+void pmd85host_set_dbc_trace(Pmd85DbcTrace fn);
 int  pmd85host_becker_link_up(void);     /* any thread */
 int  pmd85host_becker_rx_pending(void);  /* any thread */
 /* ROM modules FujiNet pushed over the link and the MegaModule took: how many

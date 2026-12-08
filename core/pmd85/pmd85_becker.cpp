@@ -92,6 +92,10 @@ static std::atomic<PmdBecker::TraceFn> g_trace{nullptr};
 
 void PmdBecker::SetTrace(TraceFn fn) { g_trace.store(fn); }
 
+static std::atomic<PmdBecker::DbcTraceFn> g_dbc_trace{nullptr};
+
+void PmdBecker::SetDbcTrace(DbcTraceFn fn) { g_dbc_trace.store(fn); }
+
 static void trace(int dir, const uint8_t *buf, size_t len)
 {
     PmdBecker::TraceFn fn = g_trace.load();
@@ -492,6 +496,10 @@ void PmdBecker::OnFrame(void *ctx, const dbc_packet *pkt, const uint8_t *wire, s
     const bool ack = reply == DBC_ACK;
     b->tx.insert(b->tx.end(), reply, reply + DBC_REPLY_LEN);
     b->txFrame.insert(b->txFrame.end(), DBC_REPLY_LEN, 1);
+    {
+        PmdBecker::DbcTraceFn fn = g_dbc_trace.load();
+        if (fn) fn(wire, n, reply, DBC_REPLY_LEN);
+    }
     if (pkt->command == DBC_SEGMENT_OPEN) {
         if (ack)
             fprintf(stderr, "pmd85 becker: ROM module push from FujiNet\n");

@@ -274,6 +274,11 @@ Next
     pages a new image covers, so a smaller image left the previous one's
     later pages selectable. pmd85_mega.h's PmdMegaModule::LoadImage releases
     them (they read FFh, as on a new module); the host and the push use it.
+  - (done) The debugger's FujiNet tab lists the DBC frames: "← DBC OPEN
+    segment 0, 524288 B → ACK", the WRITEs of a push folded into one entry
+    ("WRITE 1024 blocks, 524288 B"), CLOSE; the dump has the frame IN and
+    the reply OUT (dwtrace_dbc, via pmd85host_set_dbc_trace). The tab's
+    Becker port byte and exchange counts take them in too.
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic

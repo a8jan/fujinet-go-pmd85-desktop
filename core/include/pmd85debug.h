@@ -354,10 +354,13 @@ int pmd85debug_eval(pmd85debug *d, const char *text, long *out, char *err, int e
 #define PMD85_FUJI_DIR  256
 #define PMD85_FUJI_KEEP (PMD85_FUJI_DIR + 16)
 #define PMD85_FUJI_DATA (2 * PMD85_FUJI_KEEP)
+/* device of an entry that is a ROM push frame (DBC), not DriveWire */
+#define PMD85_FUJI_DEVICE_DBC 0x100
 typedef struct {
     uint64_t serial;
     int      to_host;  /* 1: FujiNet -> PMD with no request before it */
-    int      device;   /* the DriveWire opcode (E2 FUJI, D2 READEX...), -1 */
+    int      device;   /* the DriveWire opcode (E2 FUJI, D2 READEX...), -1;
+                          PMD85_FUJI_DEVICE_DBC for a ROM push frame */
     int      command;  /* the FUJI/NET/... command byte, else -1 */
     int      length;   /* bytes FujiNet sent back, -1 for none */
     int      nbytes;   /* every byte of the exchange, kept or not */

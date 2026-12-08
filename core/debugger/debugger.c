@@ -942,6 +942,7 @@ void pmd85debug_destroy(pmd85debug *d)
         return;
     if (g_trace_dbg == d) {
         pmd85host_set_becker_trace(NULL);
+        pmd85host_set_dbc_trace(NULL);
         g_trace_dbg = NULL;
     }
     pmd85host_set_instr_hook(NULL, NULL);
@@ -986,6 +987,16 @@ static void session_begin(pmd85debug *d)
     bump(d);
 }
 
+static void dbc_trace(const uint8_t *frame, size_t n, const uint8_t *reply, size_t rn)
+{
+    pmd85debug *d = g_trace_dbg;
+    if (!d)
+        return;
+    pthread_mutex_lock(&d->trace_mtx);
+    dwtrace_dbc(d->trace, frame, n, reply, rn);
+    pthread_mutex_unlock(&d->trace_mtx);
+}
+
 static void becker_trace(int dir, const uint8_t *buf, size_t len)
 {
     pmd85debug *d = g_trace_dbg;
@@ -1003,6 +1014,7 @@ void pmd85debug_trace_install(pmd85debug *d)
     session_begin(d);
     g_trace_dbg = d;
     pmd85host_set_becker_trace(becker_trace);
+    pmd85host_set_dbc_trace(dbc_trace);
     if (atomic_load(&d->engaged))
         pmd85host_set_instr_hook(instruction_hook, d);
 }

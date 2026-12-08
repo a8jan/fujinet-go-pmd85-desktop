@@ -175,6 +175,12 @@ add_executable(dbc_test tests/dbc_test.c pmd85/dbc.c)
 target_include_directories(dbc_test PRIVATE pmd85)
 add_test(NAME dbc COMMAND dbc_test)
 
+# The FujiNet tab's trace: DriveWire exchanges and ROM push (DBC) entries.
+add_executable(dwtrace_test tests/dwtrace_test.c)
+target_link_libraries(dwtrace_test pmd85session)
+target_include_directories(dwtrace_test PRIVATE debugger)
+add_test(NAME dwtrace COMMAND dwtrace_test)
+
 add_executable(becker_test tests/becker_test.cpp)
 target_link_libraries(becker_test pmd85session)
 target_include_directories(becker_test PRIVATE src)

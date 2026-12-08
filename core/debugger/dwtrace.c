@@ -6,7 +6,8 @@
  * (the checksum), 1 back (the status). segment() knows the lengths per
  * opcode; FUJI, NET and anything unknown are one variable segment each way.
  * ROM modules FujiNet pushes (DBC frames) are not DriveWire: the Becker port
- * splits them out of the stream first and never feeds them here.
+ * splits them out of the stream first and hands each in whole, with its
+ * reply, through dwtrace_dbc (at the end of this file).
  *
  * Copyright (C) 2026 Thomas Cherryhomes, FujiNet Go contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -19,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "dbc.h"
 #include "fuji_names.h"
 
 /* DriveWire opcodes, from fujinet-firmware lib/bus/drivewire/opcode.h. */
@@ -44,6 +46,9 @@ enum { CMD_READY = 0x00, CMD_SEND_RESPONSE = 0x01, CMD_SEND_ERROR = 0x02 };
 typedef struct {
     pmd85_fuji_packet p;
     uint64_t hash; /* every byte of the exchange: what "identical" compares */
+    /* a DBC WRITE entry: the blocks folded into it, their bytes */
+    int dbc_blocks;
+    uint64_t dbc_bytes;
 } slot;
 
 struct dwtrace {
@@ -623,4 +628,112 @@ void dwtrace_pending(const dwtrace *t, char *dst, int dstsz)
         add(dst, (size_t)dstsz, ", %d B %s", t->seg_have, way);
     else
         add(dst, (size_t)dstsz, ", %d of %d B %s", t->seg_have, len, way);
+}
+
+/* ---- ROM pushes (DBC) ---------------------------------------------------------
+ * FujiNet's frames are not DriveWire: the Becker port splits them out before
+ * any of it reaches dwtrace_feed, and hands each one here whole with its
+ * reply. One entry per frame -- except the WRITEs of a push, a thousand for
+ * a 512 KB module, which fold into one entry that keeps the first block. */
+
+static void dbc_describe(char *dst, size_t sz, const dbc_packet *pkt, int ok)
+{
+    dst[0] = '\0';
+    if (!ok) {
+        add(dst, sz, "\xe2\x86\x90 DBC frame (undecodable)");
+        return;
+    }
+    switch (pkt->command) {
+    case DBC_SEGMENT_OPEN:
+        add(dst, sz, "\xe2\x86\x90 DBC OPEN");
+        if (pkt->len >= 5) {
+            uint32_t size = (uint32_t)pkt->data[1] | (uint32_t)pkt->data[2] << 8 |
+                            (uint32_t)pkt->data[3] << 16 | (uint32_t)pkt->data[4] << 24;
+            if (pkt->data[0])
+                add(dst, sz, " mapper info, %lu B", (unsigned long)size);
+            else
+                add(dst, sz, " segment %lu, %lu B",
+                    (unsigned long)(pkt->nparams > 0 ? pkt->params[0] : 0),
+                    (unsigned long)size);
+        } else if (pkt->nparams > 0) {
+            add(dst, sz, " segment %lu", (unsigned long)pkt->params[0]);
+        }
+        break;
+    case DBC_SEGMENT_WRITE:
+        add(dst, sz, "\xe2\x86\x90 DBC WRITE %d B", (int)pkt->len);
+        break;
+    case DBC_SEGMENT_CLOSE:
+        add(dst, sz, pkt->len == 0 ? "\xe2\x86\x90 DBC CLOSE" :
+                     pkt->data[0] == 0x01 ? "\xe2\x86\x90 DBC CLOSE, abort" : "\xe2\x86\x90 DBC CLOSE %02X", pkt->data[0]);
+        break;
+    case DBC_FUJI_RESET:
+        add(dst, sz, "\xe2\x86\x90 DBC FUJI RESET");
+        break;
+    default:
+        add(dst, sz, "\xe2\x86\x90 DBC command %02X", pkt->command);
+        break;
+    }
+}
+
+static void dbc_reply_text(char *dst, size_t sz, const uint8_t *reply, size_t rn)
+{
+    const int cmd = rn >= 3 ? reply[2] : -1;
+    /* the PMD's answer goes out */
+    if (cmd == DBC_ACK_CMD) add(dst, sz, " \xe2\x86\x92 ACK");
+    else if (cmd == DBC_NAK_CMD) add(dst, sz, " \xe2\x86\x92 NAK");
+    else if (cmd >= 0) add(dst, sz, " \xe2\x86\x92 %02X", cmd);
+}
+
+void dwtrace_dbc(dwtrace *t, const uint8_t *frame, size_t n, const uint8_t *reply, size_t rn)
+{
+    static dbc_packet pkt;   /* only ever under the caller's trace lock */
+    slot s;
+    pmd85_fuji_packet *p = &s.p;
+    const int ok = dbc_decode(frame, n, &pkt) == 0;
+    const int reply_cmd = rn >= 3 ? reply[2] : -1;
+    size_t i, kept_in = n < PMD85_FUJI_KEEP ? n : PMD85_FUJI_KEEP;
+
+    /* the counters are the whole Becker port's: the frame came in, the
+     * reply went out, and the two are an exchange */
+    t->bytes[0] += n;
+    t->bytes[1] += rn;
+    t->exchanges++;
+
+    /* a WRITE answered like the one before it goes into that entry */
+    if (ok && pkt.command == DBC_SEGMENT_WRITE && t->count > 0) {
+        slot *last = at(t, t->count - 1);
+        if (last->p.device == PMD85_FUJI_DEVICE_DBC && last->p.command == DBC_SEGMENT_WRITE &&
+            last->hash == (uint64_t)reply_cmd) {
+            last->dbc_blocks++;
+            last->dbc_bytes += pkt.len;
+            last->p.length += (int)n;
+            last->p.nbytes += (int)(n + rn);
+            last->p.text[0] = '\0';
+            add(last->p.text, sizeof last->p.text, "\xe2\x86\x90 DBC WRITE %d blocks, %llu B",
+                last->dbc_blocks, (unsigned long long)last->dbc_bytes);
+            dbc_reply_text(last->p.text, sizeof last->p.text, reply, rn);
+            last->p.serial = ++t->serial;
+            return;
+        }
+    }
+
+    memset(&s, 0, sizeof s);
+    p->to_host = 1;   /* FujiNet's, not an answer to the PMD */
+    p->device = PMD85_FUJI_DEVICE_DBC;
+    p->command = ok ? pkt.command : -1;
+    p->length = (int)n;
+    p->nbytes = (int)(n + rn);
+    for (i = 0; i < kept_in; i++)
+        p->data[p->nkept++] = frame[i];
+    for (i = 0; i < rn && p->nkept < PMD85_FUJI_DATA; i++) {
+        p->out_bits[p->nkept / 8] |= (uint8_t)(1u << (p->nkept % 8));
+        p->data[p->nkept++] = reply[i];
+    }
+    dbc_describe(p->text, sizeof p->text, &pkt, ok);
+    dbc_reply_text(p->text, sizeof p->text, reply, rn);
+    p->repeat = 1;
+    s.hash = (uint64_t)reply_cmd;   /* DBC entries: what a WRITE must match to fold */
+    s.dbc_blocks = 1;
+    s.dbc_bytes = ok ? pkt.len : 0;
+    push(t, &s);
 }
