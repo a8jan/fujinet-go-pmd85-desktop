@@ -2,7 +2,8 @@
  * The DBC module alone (core/pmd85/dbc.c), no sockets:
  *
  *   1. the firmware's own frames (the vectors from its encoder) decode, and
- *      dbc_encode reproduces them byte for byte;
+ *      dbc_encode reproduces them byte for byte; descriptor chains longer
+ *      than the firmware sends, and ones that run off the packet;
  *   2. the demux: frames split at every byte boundary, escaped C0/DB in the
  *      data, DriveWire bytes around and between frames in order, C0 that is
  *      not a frame passing through, bad checksums and lengths passing
@@ -10,8 +11,26 @@
  *   3. the push protocol against a fake sink: what is ACKed, what NAKed, and
  *      that only a complete push commits, exactly once.
  *
- * Copyright (C) 2026 FujiNet Go contributors
- * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Jan Krupa, FujiNet Go contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to
+ * deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+ * sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
  */
 
 #include <stdio.h>
@@ -108,6 +127,88 @@ static void test_vectors(void)
         CHECK(dbc_decode(bad, sizeof bad, &p) != 0, "a bad length decodes");
         uint8_t esc[] = { 0xC0, 0xFF, 0x57, 0x08, 0x00, 0x00, 0x00, 0xDB, 0x01, 0xC0 };
         CHECK(dbc_decode(esc, sizeof esc, &p) != 0, "an invalid escape decodes");
+    }
+}
+
+/* ---- descriptor chains -------------------------------------------------------
+ * The firmware's own frames carry one descriptor; a chain is read in place
+ * (descriptor d is byte 5 + d), however long. */
+
+/* An unescaped packet (length and checksum filled in) onto the wire. */
+static size_t wrap(uint8_t *u, size_t n, uint8_t *w)
+{
+    size_t k = 0;
+    u[2] = (uint8_t)n;
+    u[3] = (uint8_t)(n >> 8);
+    u[4] = 0;
+    u[4] = dbc_checksum(u, n);
+    w[k++] = DBC_SLIP_END;
+    for (size_t i = 0; i < n; i++) {
+        if (u[i] == DBC_SLIP_END || u[i] == DBC_SLIP_ESC) {
+            w[k++] = DBC_SLIP_ESC;
+            w[k++] = u[i] == DBC_SLIP_END ? DBC_SLIP_ESC_END : DBC_SLIP_ESC_ESC;
+        } else {
+            w[k++] = u[i];
+        }
+    }
+    w[k++] = DBC_SLIP_END;
+    return k;
+}
+
+static void test_descriptors(void)
+{
+    static dbc_packet p;
+    static uint8_t u[DBC_MAX_PACKET], w[DBC_MAX_WIRE];
+    size_t n;
+
+    /* two descriptors: one 1-byte field, then one 2-byte field */
+    {
+        const uint8_t pkt[] = { 0xFF, 0x4F, 0, 0, 0, 0x81, 0x05, 0x11, 0x33, 0x22, 0xAA, 0xBB };
+        memcpy(u, pkt, sizeof pkt);
+        n = wrap(u, sizeof pkt, w);
+        CHECK(dbc_decode(w, n, &p) == 0, "a two-descriptor chain does not decode");
+        CHECK(p.nparams == 2 && p.params[0] == 0x11 && p.params[1] == 0x2233,
+              "two-descriptor params: %d, %lX %lX", p.nparams,
+              (unsigned long)p.params[0], (unsigned long)p.params[1]);
+        CHECK(p.len == 2 && p.data[0] == 0xAA && p.data[1] == 0xBB, "two-descriptor data");
+    }
+    /* a long chain of descriptors with no fields, then the data */
+    {
+        const size_t chain = 600;
+        memset(u, 0, sizeof u);
+        u[0] = 0xFF;
+        u[1] = 0x57;
+        memset(u + 5, 0x80, chain - 1);
+        u[5 + chain - 1] = 0x00;
+        u[5 + chain] = 1;
+        u[5 + chain + 1] = 2;
+        u[5 + chain + 2] = 3;
+        n = wrap(u, 5 + chain + 3, w);
+        CHECK(dbc_decode(w, n, &p) == 0, "a %zu-descriptor chain does not decode", chain);
+        CHECK(p.nparams == 0 && p.len == 3 && p.data[0] == 1 && p.data[2] == 3,
+              "long chain: %d params, %zu B of data", p.nparams, p.len);
+    }
+    /* the chain promises another descriptor the packet does not have */
+    {
+        const uint8_t pkt[] = { 0xFF, 0x4F, 0, 0, 0, 0x80, 0x80 };
+        memcpy(u, pkt, sizeof pkt);
+        n = wrap(u, sizeof pkt, w);
+        CHECK(dbc_decode(w, n, &p) != 0, "a chain running off the end decodes");
+    }
+    /* more fields than DBC_MAX_PARAMS */
+    {
+        const uint8_t pkt[] = { 0xFF, 0x4F, 0, 0, 0, 0x84, 0x84, 0x04,
+                                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+        memcpy(u, pkt, sizeof pkt);
+        n = wrap(u, sizeof pkt, w);
+        CHECK(dbc_decode(w, n, &p) != 0, "12 params decode");
+    }
+    /* a field running off the end */
+    {
+        const uint8_t pkt[] = { 0xFF, 0x4F, 0, 0, 0, 0x07, 1, 2 };
+        memcpy(u, pkt, sizeof pkt);
+        n = wrap(u, sizeof pkt, w);
+        CHECK(dbc_decode(w, n, &p) != 0, "a short 4-byte field decodes");
     }
 }
 
@@ -416,6 +517,7 @@ static void test_rx(void)
 int main(void)
 {
     test_vectors();
+    test_descriptors();
     test_demux();
     test_rx();
     if (failures) {

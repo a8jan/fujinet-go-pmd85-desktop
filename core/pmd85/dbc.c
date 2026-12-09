@@ -51,8 +51,7 @@ int dbc_decode(const uint8_t *wire, size_t n, dbc_packet *out)
 {
     uint8_t *u = out->buf;
     size_t len = 0, pos;
-    uint8_t descr[DBC_MAX_PACKET];
-    int ndescr = 0;
+    int ndescr;
 
     if (n < 2 || wire[0] != DBC_SLIP_END || wire[n - 1] != DBC_SLIP_END)
         return -1;
@@ -80,19 +79,22 @@ int dbc_decode(const uint8_t *wire, size_t n, dbc_packet *out)
         return -1;
 
     /* the descriptor chain: the first in the header, each with bit 7 set
-     * followed by another; then every descriptor's fields, then the data */
-    descr[ndescr++] = u[5];
+     * followed by another; then every descriptor's fields, then the data.
+     * Descriptor d is u[5 + d], so the chain is read in place (no copy: a
+     * host with a small stack takes this as it is). */
+    ndescr = 1;
     pos = DBC_HEADER;
-    while (descr[ndescr - 1] & 0x80) {
+    while (u[5 + ndescr - 1] & 0x80) {
         if (pos >= len)
             return -1;
-        descr[ndescr++] = u[pos++];
+        pos++;
+        ndescr++;
     }
     out->device = u[0];
     out->command = u[1];
     out->nparams = 0;
     for (int d = 0; d < ndescr; d++) {
-        int count = k_field_count[descr[d] & 7], size = k_field_size[descr[d] & 7];
+        int count = k_field_count[u[5 + d] & 7], size = k_field_size[u[5 + d] & 7];
         for (int f = 0; f < count; f++) {
             uint32_t v = 0;
             if (out->nparams >= DBC_MAX_PARAMS || pos + (size_t)size > len)
@@ -108,47 +110,67 @@ int dbc_decode(const uint8_t *wire, size_t n, dbc_packet *out)
     return 0;
 }
 
+/* One byte onto the wire, escaped; false when it does not fit (the closing
+ * END kept room for). */
+static bool put_escaped(uint8_t b, uint8_t *wire, size_t *w, size_t max)
+{
+    if (b == DBC_SLIP_END || b == DBC_SLIP_ESC) {
+        if (*w + 2 > max - 1) return false;
+        wire[(*w)++] = DBC_SLIP_ESC;
+        wire[(*w)++] = b == DBC_SLIP_END ? DBC_SLIP_ESC_END : DBC_SLIP_ESC_ESC;
+    } else {
+        if (*w + 1 > max - 1) return false;
+        wire[(*w)++] = b;
+    }
+    return true;
+}
+
+/* The packet is never built whole: the header and params (at most 10 bytes)
+ * are, the data goes from the caller's buffer straight onto the wire, and the
+ * checksum runs over both. Next to no stack, for small hosts that send. */
 int dbc_encode(uint8_t command, const uint32_t *params, int nparams, int param_size,
                const uint8_t *data, size_t len, uint8_t *wire, size_t max)
 {
-    uint8_t u[DBC_MAX_PACKET];
+    uint8_t h[DBC_HEADER + 4];
     uint8_t d;
-    size_t n = DBC_HEADER, w = 0;
+    size_t nh = DBC_HEADER, n, w = 0;
+    unsigned chk = 0;
 
     if (nparams == 0) d = 0;
     else if (param_size == 1 && nparams <= 4) d = (uint8_t)nparams;
     else if (param_size == 2 && nparams <= 2) d = (uint8_t)(4 + nparams);
     else if (param_size == 4 && nparams == 1) d = 7;
     else return -1;
-    if (n + (size_t)(nparams * param_size) + len > sizeof u)
+    n = nh + (size_t)(nparams * param_size) + len;
+    if (n > DBC_MAX_PACKET)
         return -1;
 
     for (int p = 0; p < nparams; p++)
         for (int b = 0; b < param_size; b++)
-            u[n++] = (uint8_t)(params[p] >> (8 * b));
-    if (len)
-        memcpy(u + n, data, len);
-    n += len;
-    u[0] = DBC_DEVICE;
-    u[1] = command;
-    u[2] = (uint8_t)n;
-    u[3] = (uint8_t)(n >> 8);
-    u[4] = 0;
-    u[5] = d;
-    u[4] = dbc_checksum(u, n);
+            h[nh++] = (uint8_t)(params[p] >> (8 * b));
+    h[0] = DBC_DEVICE;
+    h[1] = command;
+    h[2] = (uint8_t)n;
+    h[3] = (uint8_t)(n >> 8);
+    h[4] = 0;
+    h[5] = d;
+    /* dbc_checksum over the header, then on over the data */
+    for (size_t i = 0; i < nh; i++) {
+        chk += h[i];
+        chk = (chk >> 8) + (chk & 0xFF);
+    }
+    for (size_t i = 0; i < len; i++) {
+        chk += data[i];
+        chk = (chk >> 8) + (chk & 0xFF);
+    }
+    h[4] = (uint8_t)chk;
 
     if (max < 2) return -1;
     wire[w++] = DBC_SLIP_END;
-    for (size_t i = 0; i < n; i++) {
-        if (u[i] == DBC_SLIP_END || u[i] == DBC_SLIP_ESC) {
-            if (w + 2 > max - 1) return -1;
-            wire[w++] = DBC_SLIP_ESC;
-            wire[w++] = u[i] == DBC_SLIP_END ? DBC_SLIP_ESC_END : DBC_SLIP_ESC_ESC;
-        } else {
-            if (w + 1 > max - 1) return -1;
-            wire[w++] = u[i];
-        }
-    }
+    for (size_t i = 0; i < nh; i++)
+        if (!put_escaped(h[i], wire, &w, max)) return -1;
+    for (size_t i = 0; i < len; i++)
+        if (!put_escaped(data[i], wire, &w, max)) return -1;
     wire[w++] = DBC_SLIP_END;
     return (int)w;
 }
