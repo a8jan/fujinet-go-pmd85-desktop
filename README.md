@@ -151,9 +151,8 @@ the COCO target, at the address you enter (`host:port`, 65505 by default).
 
 ROM modules (`.rmm`, `.mrm`) mounted in CONFIG reach the MegaModule the way
 FujiNet now delivers cartridge ROMs: it pushes them over the same link
-(fujinet-firmware #2490/#2491). The built-in FujiNet is still pinned to a
-firmware from before that, so until the pin moves, mounting a ROM module
-needs an external FujiNet that pushes them.
+(fujinet-firmware #2660/#2661). The built-in FujiNet does; an external one
+needs a firmware from 2026-12-10 on (511dfeebe).
 
 ## Building
 

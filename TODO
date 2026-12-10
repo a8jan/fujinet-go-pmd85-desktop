@@ -264,13 +264,14 @@ Next
   pass-through, the 50 ms timeout, the receiver's ACK/NAK rules),
   becker_test (a push over a socket, the module read back via its 8255).
   Open:
-  - The FUJINET_COMMIT pin (a60742caf, master, as CoCo's; 0c9f00c16
-    before) predates the push, so with the
-    built-in FujiNet a ROM mount from CONFIG now loads nothing. Mounting
-    needs an external FujiNet with the push (the local pmd85-dbc-dev build)
-    until the pin moves to a firmware with it; FUJINET_SRC builds against
-    that firmware may need tools/fujinet/build-fujinet-desktop.sh's patches
-    updated.
+  - (done, 2026-12-10) The FUJINET_COMMIT pin moved to master 511dfeebe,
+    the push merged (#2660 BoIP, #2661 PMD 85 ROMs); build script patches
+    unchanged. With the built-in FujiNet, a DriveWire MOUNT_IMAGE of a
+    64 KB .mrm (pmd85-headless, an 8080 program) loads it into the module.
+  - fujinet-config.rmm: CONFIG doesn't see pull vs push, but fujinet-lib
+    and fujinet-config got fixes while the push was tested; rebuild the
+    built-in CONFIG once they're upstream (and pmd85pico's romload.rmm
+    with it).
   - (done) RomMegaModule::LoadRom (upstream, unmodified) fills only the
     pages a new image covers, so a smaller image left the previous one's
     later pages selectable. pmd85_mega.h's PmdMegaModule::LoadImage releases

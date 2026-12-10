@@ -34,12 +34,12 @@ find_package(Git QUIET)
 set(GPMD85_COMMIT "10c6ad7f62a20efee1228bb1cf2abcb702c6bfde")
 set(GPMD85_URL "https://github.com/mborik/GPMD85Emulator.git")
 
-# fujinet-firmware master (a60742caf, 2026-12-05): the same pin as
-# fujinet-go-coco-desktop (the COCO target both apps build), which moves it.
-# The previous pin, PR #2247's head on the tschak909 fork (0c9f00c16), went
-# when its branch was deleted after the merge: flatpak-builder could no longer
-# fetch it. Next: the firmware with the DBC ROM push (#2491), once merged.
-set(FUJINET_COMMIT "a60742cafd06fe3b90ac100dbafc1c032f644ee1")
+# fujinet-firmware master (511dfeebe, 2026-12-10): the first with the PMD 85
+# ROM push, #2660 (DBC frames over Bus-over-IP too) and #2661 (.rmm/.mrm
+# pushed to the cartridge, no longer served as drive 3). Before it a60742caf,
+# fujinet-go-coco-desktop's pin. Pin a commit on master, never a PR's head:
+# a head on a deleted branch can't be fetched by flatpak-builder (0c9f00c16).
+set(FUJINET_COMMIT "511dfeebe428ed8401e3aee2aca3a30d572b7b0e")
 set(FUJINET_URL "https://github.com/FujiNetWIFI/fujinet-firmware")
 
 # pmd85_provide_dependency(NAME <n> PATH <p> SENTINEL <file> OVERRIDE <VAR>
