@@ -4,8 +4,20 @@
  * Two I/O ports, decoded as 3Eh/3Fh (address 3Eh, mask FEh -- nothing else on
  * the PMD 85 bus lives there):
  *
- *   3Eh  status  bit 1 set = a received byte is waiting
+ *   3Eh  read: status   bit 0 (01h) a byte can be sent (the link is up)
+ *                       bit 1 (02h) a received byte is waiting
+ *        write: control bit 0 (01h) discard what the CPU sent that has not
+ *                                   gone out yet
+ *                       bit 1 (02h) discard what FujiNet sent that the CPU
+ *                                   has not read
+ *                       (1 discards; 00h does nothing, 03h both; bits 2-7
+ *                       reserved, write 0)
  *   3Fh  data    read: the next received byte; write: send a byte
+ *
+ * The same layout as pmd85pico's card (its examples/term/README.md), so the
+ * same 8080 code runs on both. A program resets both directions (OUT 3Eh,
+ * 03h) before its first exchange: a reset in the middle of one can leave a
+ * reply on its way that would put every later one a byte out of step.
  *
  * The PMD connects *out* to FujiNet, which runs the DriveWire server on the
  * loopback port (65505 for this app). Like XRoar's patched becker.c in the
@@ -22,7 +34,8 @@
  * MegaModule on the final CLOSE. The CPU runs on meanwhile; nothing takes the
  * link over. While a push is open, FramePoll() keeps answering within a
  * per-frame budget, so a push goes at socket speed whether or not the CPU is
- * polling the port.
+ * polling the port. A machine reset cancels a push in progress: its next
+ * WRITE (or the CLOSE) is NAKed, and FujiNet gives up on it.
  *
  * Emulator thread only, except LinkUp()/RxPending()/RomLoads(), which are
  * atomics.
@@ -66,6 +79,12 @@
 #define PMD85_BECKER_MASK   0xFE
 #define PMD85_BECKER_STATUS 0x3E
 #define PMD85_BECKER_DATA   0x3F
+/* 3Eh read */
+#define PMD85_BECKER_ST_TXRDY  0x01
+#define PMD85_BECKER_ST_RXRDY  0x02
+/* 3Eh write */
+#define PMD85_BECKER_CTL_DISCARD_TX 0x01
+#define PMD85_BECKER_CTL_DISCARD_RX 0x02
 
 class PmdBecker : public PeripheralDevice
 {
@@ -129,6 +148,7 @@ private:
     dbc_rx dbcRx;
     std::vector<uint8_t> romData;
     PmdMegaModule *megaModule;
+    bool pushCancelled;      /* the machine was reset during this push */
 
     std::atomic<bool> linkUp;
     std::atomic<int>  rxPending;
@@ -145,6 +165,8 @@ private:
     long ReadSock(uint8_t *buf, size_t len, int waitMs);
     long WriteSock(const uint8_t *buf, size_t len);
     void UpdatePending();
+    void DiscardTx();
+    void DiscardRx();
 
     /* dbc_demux / dbc_sink callbacks */
     static void OnCpuBytes(void *ctx, const uint8_t *bytes, size_t n);

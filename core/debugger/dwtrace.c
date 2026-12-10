@@ -550,7 +550,8 @@ void dwtrace_feed(dwtrace *t, int dir, const uint8_t *buf, size_t len)
         return;
     dir = dir ? 1 : 0;
     if (len == 0) {
-        /* A new connection: nothing half-way through will be finished. */
+        /* A new connection, a reset or a discard: nothing half-way through
+         * will be finished. */
         if (t->active) {
             int sdir;
             int seglen = segment(t, t->seg, &sdir);

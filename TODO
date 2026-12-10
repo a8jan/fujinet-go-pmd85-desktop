@@ -279,6 +279,16 @@ Next
     ("WRITE 1024 blocks, 524288 B"), CLOSE; the dump has the frame IN and
     the reply OUT (dwtrace_dbc, via pmd85host_set_dbc_trace). The tab's
     Becker port byte and exchange counts take them in too.
+- (done, 2026-12-10) Port 3Eh as on pmd85pico's card (pmd85pico 76f1faf,
+  669e17c; examples/term/README.md there): status bit 0 TX ready (set while
+  the link is up); OUT 3Eh is control -- bit 0 discards the CPU's bytes not
+  sent yet (DBC replies kept), bit 1 what FujiNet sent and the CPU has not
+  read (what is still in the socket too), 00h nothing. fujinet-lib is to
+  discard the input before each DEVICE READY poll, against a reply to a
+  pre-reset request arriving after the reset. A reset now also cancels a
+  ROM push in progress: the next WRITE (or the CLOSE) is NAKed and FujiNet
+  aborts within a round trip. A reset or a discard closes the FujiNet tab's
+  half-finished exchange. becker_test section 4.
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic

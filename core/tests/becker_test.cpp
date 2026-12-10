@@ -13,7 +13,12 @@
  *      all from FramePoll alone, the CPU not polling the port. Then a
  *      refused OPEN (exactly the NAK bytes), a push with no MegaModule, and
  *      an aborted push, which leave the module as it was;
- *   4. a server that goes away is reconnected to.
+ *   4. port 3Eh: TX ready (status bit 0) while linked; OUT 3Eh 02h drops
+ *      what FujiNet sent and the CPU has not read, the bytes still in the
+ *      socket too, 01h the CPU's bytes not sent yet, 00h nothing; a reset
+ *      during a push gets its next WRITE NAKed, the abort ACKed, and leaves
+ *      the module as it was;
+ *   5. a server that goes away is reconnected to.
  *
  * Exit 77 (skip) when loopback sockets are unavailable.
  *
@@ -29,6 +34,7 @@
 #include <vector>
 
 #include <arpa/inet.h>
+#include <poll.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -117,6 +123,27 @@ static uint8_t mega_peek(PmdMegaModule &m, int page, unsigned addr)
     m.WriteToDevice(ROM_MODULE_REG_B, (BYTE)addr, 0);
     m.WriteToDevice(ROM_MODULE_REG_C, (BYTE)(addr >> 8), 0);
     return m.ReadFromDevice(ROM_MODULE_REG_A, 0);
+}
+
+/* Readable on fd within ms. */
+static bool readable(int fd, int ms)
+{
+    pollfd p{ fd, POLLIN, 0 };
+    return poll(&p, 1, ms) > 0;
+}
+
+/* A DBC frame from the server, answered by the device on its frame polls. */
+static bool push_frame(PmdBecker &b, int fd, const uint8_t *w, int n,
+                       uint8_t reply[DBC_REPLY_LEN])
+{
+    std::vector<uint8_t> cpu;
+    send_all(fd, w, (size_t)n);
+    for (int f = 0; f < 100; f++) {
+        b.FramePoll();
+        if (readable(fd, 5))
+            return read_reply(fd, reply, cpu) && cpu.empty();
+    }
+    return false;
 }
 
 static bool wait_link(PmdBecker &b, int frames)
@@ -383,7 +410,84 @@ int main()
               "frame bytes reached the CPU");
     }
 
-    /* ---- 4. the server goes away and comes back ---- */
+    /* ---- 4. port 3Eh: status, control, and a reset ---- */
+    {
+        auto st = [&] { return becker.ReadFromDevice(PMD85_BECKER_STATUS, 0); };
+        auto rd = [&] { return becker.ReadFromDevice(PMD85_BECKER_DATA, 0); };
+        auto ctl = [&](uint8_t v) { becker.WriteToDevice(PMD85_BECKER_STATUS, v, 0); };
+        auto srv_send = [&](std::initializer_list<uint8_t> b) {
+            std::vector<uint8_t> v(b);
+            send_all(cfd, v.data(), v.size());
+        };
+
+        CHECK(st() & PMD85_BECKER_ST_TXRDY, "no TX ready on a live link");
+
+        /* 02h: one byte taken in, one still in the socket -- both go */
+        srv_send({ 0xA1, 0xA2 });
+        cpu_wait_data(becker, 50);
+        CHECK(rd() == 0xA1, "the first byte");
+        srv_send({ 0xA3 });
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        ctl(PMD85_BECKER_CTL_DISCARD_RX);
+        CHECK(!(st() & PMD85_BECKER_ST_RXRDY), "data after discarding the input");
+        srv_send({ 0xB1 });
+        cpu_wait_data(becker, 50);
+        uint8_t v = rd();
+        CHECK(v == 0xB1, "after the discard the CPU read %02X, not B1", v);
+
+        /* 00h: nothing goes */
+        srv_send({ 0xC1 });
+        cpu_wait_data(becker, 50);
+        ctl(0x00);
+        CHECK((st() & PMD85_BECKER_ST_RXRDY) && rd() == 0xC1, "00h discarded the input");
+
+        /* 01h: the CPU's bytes not sent yet go, the next ones are sent */
+        becker.WriteToDevice(PMD85_BECKER_DATA, 0xD1, 0);
+        becker.WriteToDevice(PMD85_BECKER_DATA, 0xD2, 0);
+        ctl(PMD85_BECKER_CTL_DISCARD_TX);
+        becker.WriteToDevice(PMD85_BECKER_DATA, 0xD3, 0);
+        st();   /* flushes */
+        uint8_t got[4];
+        size_t ngot = 0;
+        while (ngot < sizeof got && readable(cfd, 50) && recv(cfd, got + ngot, 1, 0) == 1)
+            ngot++;
+        CHECK(ngot == 1 && got[0] == 0xD3, "the server got %zu byte(s), first %02X", ngot,
+              ngot ? got[0] : 0);
+
+        /* a reset during a push: the next WRITE is refused, the abort is
+         * ACKed, and the module is as it was (32 KB of 77h from 3.) */
+        uint8_t w[DBC_MAX_WIRE], r[DBC_REPLY_LEN];
+        uint32_t seg = 0;
+        const uint8_t od[5] = { 0, 0x00, 0x80, 0x00, 0x00 };   /* 32 KB */
+        std::vector<uint8_t> blk(512, 0x11);
+        int loads_before = becker.RomLoads(nullptr);
+        int n = dbc_encode(DBC_SEGMENT_OPEN, &seg, 1, 2, od, 5, w, sizeof w);
+        CHECK(push_frame(becker, cfd, w, n, r) && !memcmp(r, DBC_ACK, DBC_REPLY_LEN), "reset test: OPEN");
+        n = dbc_encode(DBC_SEGMENT_WRITE, nullptr, 0, 0, blk.data(), 512, w, sizeof w);
+        CHECK(push_frame(becker, cfd, w, n, r) && !memcmp(r, DBC_ACK, DBC_REPLY_LEN), "reset test: WRITE");
+        becker.ResetDevice(0);
+        CHECK(push_frame(becker, cfd, w, n, r) && !memcmp(r, DBC_NAK, DBC_REPLY_LEN),
+              "a WRITE after a reset was not NAKed");
+        const uint8_t one = 0x01;
+        n = dbc_encode(DBC_SEGMENT_CLOSE, nullptr, 0, 0, &one, 1, w, sizeof w);
+        CHECK(push_frame(becker, cfd, w, n, r) && !memcmp(r, DBC_ACK, DBC_REPLY_LEN),
+              "the abort after a reset was not ACKed");
+        CHECK(becker.RomLoads(nullptr) == loads_before && mega_peek(mega, 0, 0) == 0x77,
+              "a push cut by a reset loaded something");
+        /* and the next push goes in as usual */
+        n = dbc_encode(DBC_SEGMENT_OPEN, &seg, 1, 2, od, 5, w, sizeof w);
+        bool ok = push_frame(becker, cfd, w, n, r) && !memcmp(r, DBC_ACK, DBC_REPLY_LEN);
+        n = dbc_encode(DBC_SEGMENT_WRITE, nullptr, 0, 0, blk.data(), 512, w, sizeof w);
+        for (int b = 0; b < 64 && ok; b++)
+            ok = push_frame(becker, cfd, w, n, r) && !memcmp(r, DBC_ACK, DBC_REPLY_LEN);
+        n = dbc_encode(DBC_SEGMENT_CLOSE, nullptr, 0, 0, nullptr, 0, w, sizeof w);
+        ok = ok && push_frame(becker, cfd, w, n, r) && !memcmp(r, DBC_ACK, DBC_REPLY_LEN);
+        CHECK(ok && becker.RomLoads(nullptr) == loads_before + 1 && mega_peek(mega, 0, 0) == 0x11,
+              "the push after the reset did not load");
+        CHECK(!(st() & PMD85_BECKER_ST_RXRDY), "frame bytes reached the CPU");
+    }
+
+    /* ---- 5. the server goes away and comes back ---- */
     close(cfd);
     {
         uint8_t v = 0x00;

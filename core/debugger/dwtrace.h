@@ -37,7 +37,8 @@ dwtrace *dwtrace_create(void);
 void dwtrace_destroy(dwtrace *t);
 
 /* dir 1: PMD -> FujiNet; dir 0: FujiNet -> PMD. len 0 says the link
- * (re)connected: whatever was half-way through is closed as cut short. */
+ * (re)connected, or the machine was reset or discarded what was in flight
+ * (OUT 3Eh): whatever was half-way through is closed as cut short. */
 void dwtrace_feed(dwtrace *t, int dir, const uint8_t *buf, size_t len);
 
 /* A DBC frame FujiNet sent (a ROM push, C0 to C0) and the reply it got,

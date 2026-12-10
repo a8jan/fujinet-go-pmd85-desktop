@@ -143,7 +143,7 @@ PmdBecker::PmdBecker(const char *h, int p)
     : host(h && *h ? h : "127.0.0.1"), port(p > 0 ? p : 65505),
       state(ST_DOWN), fd((long long)SOCK_INVALID), retryAtMs(0),
       rxPos(0), emptyPolls(0), awaitingReply(false),
-      waitBudgetUs(WAIT_BUDGET_US), megaModule(nullptr),
+      waitBudgetUs(WAIT_BUDGET_US), megaModule(nullptr), pushCancelled(false),
       linkUp(false), rxPending(0), romLoads(0), romLastSize(0)
 {
     const dbc_sink sink = { SinkCanOpen, SinkBegin, SinkAppend, SinkCommit,
@@ -163,19 +163,45 @@ PmdBecker::~PmdBecker()
 void PmdBecker::ResetDevice(int)
 {
     /* A machine reset does not drop the link: FujiNet keeps its state across a
-     * PMD reset exactly as it does across a real one. Only what the CPU had in
-     * flight is forgotten -- not a DBC reply on its way out, nor a ROM push
-     * in progress, which FujiNet carries on with. */
-    {
-        size_t w = 0;
-        for (size_t i = 0; i < tx.size(); i++)
-            if (txFrame[i]) {
-                tx[w] = tx[i];
-                txFrame[w++] = 1;
-            }
-        tx.resize(w);
-        txFrame.resize(w);
+     * PMD reset exactly as it does across a real one. What the CPU had in
+     * flight is forgotten, both ways -- not a DBC reply on its way out, which
+     * FujiNet waits for.
+     *
+     * A ROM push in progress is cancelled: the next WRITE is refused, so
+     * FujiNet gives up and closes it with an abort within one round trip,
+     * instead of carrying on while the rebooted CPU is already talking.
+     * Flagged before the discard below, which may take in that WRITE. */
+    if (dbc_rx_open(&dbcRx) && !pushCancelled) {
+        pushCancelled = true;
+        fprintf(stderr, "pmd85 becker: ROM module push cancelled by a reset\n");
     }
+    DiscardTx();
+    DiscardRx();
+    trace(1, nullptr, 0);   /* the exchange in progress will not finish */
+}
+
+/* The CPU's bytes not sent yet go; DBC replies stay, in order: FujiNet is
+ * waiting for them. */
+void PmdBecker::DiscardTx()
+{
+    size_t w = 0;
+    for (size_t i = 0; i < tx.size(); i++)
+        if (txFrame[i]) {
+            tx[w] = tx[i];
+            txFrame[w++] = 1;
+        }
+    tx.resize(w);
+    txFrame.resize(w);
+    awaitingReply = false;
+}
+
+/* What FujiNet sent that the CPU has not read goes -- what already reached
+ * the socket too, which is just as stale. DBC frames in it are still
+ * answered (Receive). */
+void PmdBecker::DiscardRx()
+{
+    if (state == ST_UP)
+        Receive(0);
     rx.clear();
     rxPos = 0;
     awaitingReply = false;
@@ -399,6 +425,16 @@ void PmdBecker::Pump(bool mayWait)
 
 void PmdBecker::WriteToDevice(BYTE p, BYTE value, int)
 {
+    if (p == PMD85_BECKER_STATUS) {
+        /* control: each bit set discards one direction; 00h does nothing */
+        if (value & PMD85_BECKER_CTL_DISCARD_TX)
+            DiscardTx();
+        if (value & PMD85_BECKER_CTL_DISCARD_RX)
+            DiscardRx();
+        if (value & (PMD85_BECKER_CTL_DISCARD_TX | PMD85_BECKER_CTL_DISCARD_RX))
+            trace(1, nullptr, 0);   /* the exchange in progress will not finish */
+        return;
+    }
     if (p != PMD85_BECKER_DATA)
         return;
     if (state != ST_UP)
@@ -413,21 +449,24 @@ void PmdBecker::WriteToDevice(BYTE p, BYTE value, int)
 BYTE PmdBecker::ReadFromDevice(BYTE p, int)
 {
     if (p == PMD85_BECKER_STATUS) {
+        /* TX ready while the link is up: the queue has no limit, and with no
+         * link a byte written is lost */
         if (rxPos < rx.size())
-            return 0x02;
+            return PMD85_BECKER_ST_RXRDY | (state == ST_UP ? PMD85_BECKER_ST_TXRDY : 0);
         if (state == ST_DOWN) {
             if (now_ms() >= retryAtMs) StartConnect();
             return 0x00;
         }
         if (state == ST_CONNECTING) {
             CheckConnect();
-            return 0x00;
+            return state == ST_UP ? PMD85_BECKER_ST_TXRDY : 0x00;
         }
         if (awaitingReply || ++emptyPolls >= EMPTY_POLLS_PER_RECV) {
             emptyPolls = 0;
             Pump(true);
         }
-        return rxPos < rx.size() ? 0x02 : 0x00;
+        return (rxPos < rx.size() ? PMD85_BECKER_ST_RXRDY : 0) |
+               (state == ST_UP ? PMD85_BECKER_ST_TXRDY : 0);
     }
     if (p == PMD85_BECKER_DATA) {
         if (rxPos >= rx.size() && state == ST_UP)
@@ -523,12 +562,15 @@ bool PmdBecker::SinkBegin(void *ctx, uint32_t size)
     PmdBecker *b = static_cast<PmdBecker *>(ctx);
     b->romData.clear();
     if (size) b->romData.reserve(size);
+    b->pushCancelled = false;
     return true;
 }
 
 bool PmdBecker::SinkAppend(void *ctx, const uint8_t *data, size_t n)
 {
     PmdBecker *b = static_cast<PmdBecker *>(ctx);
+    if (b->pushCancelled)
+        return false;   /* NAKed: FujiNet aborts the push */
     b->romData.insert(b->romData.end(), data, data + n);
     return true;
 }
@@ -536,7 +578,7 @@ bool PmdBecker::SinkAppend(void *ctx, const uint8_t *data, size_t n)
 bool PmdBecker::SinkCommit(void *ctx)
 {
     PmdBecker *b = static_cast<PmdBecker *>(ctx);
-    if (!b->megaModule || b->romData.empty() ||
+    if (b->pushCancelled || !b->megaModule || b->romData.empty() ||
         !b->megaModule->LoadImage((unsigned)b->romData.size(), b->romData.data()))
         return false;
     b->romLastSize.store((int)b->romData.size());
