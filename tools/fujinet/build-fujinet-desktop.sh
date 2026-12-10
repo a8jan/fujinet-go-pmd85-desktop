@@ -303,6 +303,16 @@ if _inet_pton.exists():
     write_if_changed(_inet_pton, read_file(_inet_pton).replace(
         "strncpy(srcNonConst, src, strLen);", "memcpy(srcNonConst, src, strLen);"))
 
+# The firmware's tests/hostStubs.h (8a51e6896) uses uint8_t without <cstdint>:
+# GCC 13 gets it through <memory>/<string>, GCC 16 (Arch, the GNOME SDK) does
+# not, and the firmware's tests fail to build. Skipped once it includes it.
+_host_stubs = clone_dir / "tests/hostStubs.h"
+if _host_stubs.exists():
+    _text = read_file(_host_stubs)
+    if "<cstdint>" not in _text:
+        write_if_changed(_host_stubs, _text.replace(
+            "#include <cstdio>\n", "#include <cstdint>\n#include <cstdio>\n", 1))
+
 # --- build.sh: inject the embedded-build cmake args (getopts rejects any
 # --- pass-through -D flags, so they ride an environment variable) ---------
 patch("build.sh", [
