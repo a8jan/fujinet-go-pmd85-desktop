@@ -264,7 +264,8 @@ Next
   pass-through, the 50 ms timeout, the receiver's ACK/NAK rules),
   becker_test (a push over a socket, the module read back via its 8255).
   Open:
-  - The FUJINET_COMMIT pin (0c9f00c16) predates the push, so with the
+  - The FUJINET_COMMIT pin (a60742caf, master, as CoCo's; 0c9f00c16
+    before) predates the push, so with the
     built-in FujiNet a ROM mount from CONFIG now loads nothing. Mounting
     needs an external FujiNet with the push (the local pmd85-dbc-dev build)
     until the pin moves to a firmware with it; FUJINET_SRC builds against

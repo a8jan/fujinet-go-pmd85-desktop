@@ -34,13 +34,13 @@ find_package(Git QUIET)
 set(GPMD85_COMMIT "10c6ad7f62a20efee1228bb1cf2abcb702c6bfde")
 set(GPMD85_URL "https://github.com/mborik/GPMD85Emulator.git")
 
-# fujinet-firmware: the same pin as fujinet-go-coco-desktop (the COCO target
-# both apps build): PR #2247's head (0c9f00c16), fork branch boip-idle-wait =
-# master f703133d0 + the BoIP idle-wait fix. #2247 has since merged into
-# master as 873eaa62e; the pin follows fujinet-go-coco-desktop's, so it moves
-# when that one does. The fork URL resolves the SHA.
-set(FUJINET_COMMIT "0c9f00c16dff62d2b3c6b08821322f50642594db")
-set(FUJINET_URL "https://github.com/tschak909/fujinet-firmware")
+# fujinet-firmware master (a60742caf, 2026-12-05): the same pin as
+# fujinet-go-coco-desktop (the COCO target both apps build), which moves it.
+# The previous pin, PR #2247's head on the tschak909 fork (0c9f00c16), went
+# when its branch was deleted after the merge: flatpak-builder could no longer
+# fetch it. Next: the firmware with the DBC ROM push (#2491), once merged.
+set(FUJINET_COMMIT "a60742cafd06fe3b90ac100dbafc1c032f644ee1")
+set(FUJINET_URL "https://github.com/FujiNetWIFI/fujinet-firmware")
 
 # pmd85_provide_dependency(NAME <n> PATH <p> SENTINEL <file> OVERRIDE <VAR>
 #                         RESULT <out>
