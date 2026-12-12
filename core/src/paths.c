@@ -202,6 +202,8 @@ static const struct {
     { "fujinet-config-loader.rmm", 28481, 0xb434dcff69e6fc8cull },
     /* the same, CONFIG from pmd85-keyboard f07e9a0 (now fujinet-config.rmm) */
     { "fujinet-config-loader.rmm", 28505, 0x0c34f49e489537c9ull },
+    /* loader c294cd9, fujinet-config 968d482 */
+    { "fujinet-config.rmm", 28503, 0x17ee17cf595e58bcull },
 };
 
 static uint64_t fnv1a_file(const char *path, long *size)

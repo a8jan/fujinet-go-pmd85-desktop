@@ -166,7 +166,7 @@ Next
   show while running too. Its hint sits under the filter (no window resize
   while typing).
 - (done) FujiNet CONFIG is fujinet-config.rmm (was fujinet-config-loader.rmm):
-  FujiNetWIFI/fujinet-config 968d482 behind fujinet-config-loader-pmd85
+  FujiNetWIFI/fujinet-config (968d482, now 186f965) behind fujinet-config-loader-pmd85
   c294cd9 (logo and progress bar). A bundled ROM still exactly as an earlier
   version shipped it is updated (or, under a retired name, removed) at the
   next start; superseded_roms in core/src/paths.c lists them, a file the
@@ -268,10 +268,12 @@ Next
     the push merged (#2660 BoIP, #2661 PMD 85 ROMs); build script patches
     unchanged. With the built-in FujiNet, a DriveWire MOUNT_IMAGE of a
     64 KB .mrm (pmd85-headless, an 8080 program) loads it into the module.
-  - fujinet-config.rmm: CONFIG doesn't see pull vs push, but fujinet-lib
-    and fujinet-config got fixes while the push was tested; rebuild the
-    built-in CONFIG once they're upstream (and pmd85pico's romload.rmm
-    with it).
+  - (done, 2026-12-12) fujinet-config.rmm rebuilt: CONFIG 186f965 linked
+    with fujinet-lib c7a507e (#334, its PMD 85 fixes from testing the push:
+    unread Becker data discarded before each DEVICE_READY, so a byte left
+    by a reset mid-push isn't the answer). Loader c294cd9 as before; the
+    968d482 image is in superseded_roms. pmd85pico's
+    examples/romload/romload.rmm is the same image (85bfab78...).
   - (done) RomMegaModule::LoadRom (upstream, unmodified) fills only the
     pages a new image covers, so a smaller image left the previous one's
     later pages selectable. pmd85_mega.h's PmdMegaModule::LoadImage releases
