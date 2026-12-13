@@ -67,10 +67,38 @@ static uint32_t keysym_for_char(unichar chr, BOOL keypad)
     }
 }
 
+/* The unshifted US character on the key at a virtual key code (Carbon's
+ * kVK_ANSI_*), 0 if none. kVK_ISO_Section (0x0A), the key left of 1 on an ISO
+ * keyboard, is where ANSI has the grave key. */
+static unichar us_char_for_keycode(unsigned short code)
+{
+    static const char map[0x33] = {
+        [0x00] = 'a', [0x01] = 's', [0x02] = 'd', [0x03] = 'f', [0x04] = 'h',
+        [0x05] = 'g', [0x06] = 'z', [0x07] = 'x', [0x08] = 'c', [0x09] = 'v',
+        [0x0A] = '`', [0x0B] = 'b', [0x0C] = 'q', [0x0D] = 'w', [0x0E] = 'e',
+        [0x0F] = 'r', [0x10] = 'y', [0x11] = 't', [0x12] = '1', [0x13] = '2',
+        [0x14] = '3', [0x15] = '4', [0x16] = '6', [0x17] = '5', [0x18] = '=',
+        [0x19] = '9', [0x1A] = '7', [0x1B] = '-', [0x1C] = '8', [0x1D] = '0',
+        [0x1E] = ']', [0x1F] = 'o', [0x20] = 'u', [0x21] = '[', [0x22] = 'i',
+        [0x23] = 'p', [0x25] = 'l', [0x26] = 'j', [0x27] = '\'', [0x28] = 'k',
+        [0x29] = ';', [0x2A] = '\\', [0x2B] = ',', [0x2C] = '/', [0x2D] = 'n',
+        [0x2E] = 'm', [0x2F] = '.', [0x32] = '`',
+    };
+    return code < sizeof map ? (unichar)map[code] : 0;
+}
+
 BOOL PmdKeyFromEvent(NSEvent *event, uint32_t *keysym, uint32_t *unicode)
 {
     NSString *chars = event.charactersIgnoringModifiers;
-    const unichar chr = chars.length ? [chars characterAtIndex:0] : 0;
+    unichar chr = chars.length ? [chars characterAtIndex:0] : 0;
+
+    /* A dead key gives no characters (U.S. International's ' " ` ~ ^, so
+     * the PMD's ":" on the ' key was dead), the key after it a composed one
+     * (á), and a national layout letters beyond ASCII (Czech ě š č ř on the
+     * digits): none of them a key the machine knows. Its keys are positional
+     * anyway (core/src/input_map.c), so take the US character on that key. */
+    if (chr == 0 || (chr >= 0x80 && !(chr >= 0xF700 && chr <= 0xF8FF)))
+        chr = us_char_for_keycode(event.keyCode);
     const BOOL keypad = (event.modifierFlags & NSEventModifierFlagNumericPad) != 0 &&
                         !(chr >= 0xF700 && chr <= 0xF8FF);   /* arrows report keypad too */
 

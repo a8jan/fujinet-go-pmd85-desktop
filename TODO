@@ -293,6 +293,14 @@ Next
   ROM push in progress: the next WRITE (or the CLOSE) is NAKed and FujiNet
   aborts within a round trip. A reset or a discard closes the FujiNet tab's
   half-finished exchange. becker_test section 4.
+- (done, 2026-12-13) macOS: the PMD's ":" key (the PC's ' position) was
+  dead under U.S. International -- PC, where ' is a dead key and AppKit
+  gives its press no characters. KeyForward.m now falls back to the key's
+  position (keyCode -> the US character there) when the characters are
+  empty or beyond ASCII: dead keys (' " ` ~ ^), the composed key after one,
+  a national layout's letters on the digits (Czech ě š č ř ž ý á í é).
+  Open: GNOME drops a dead key's keyval the same way (dead_acute is no
+  character); the same fallback there would take the hardware keycode.
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic
