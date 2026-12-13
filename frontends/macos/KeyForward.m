@@ -91,14 +91,20 @@ BOOL PmdKeyFromEvent(NSEvent *event, uint32_t *keysym, uint32_t *unicode)
 {
     NSString *chars = event.charactersIgnoringModifiers;
     unichar chr = chars.length ? [chars characterAtIndex:0] : 0;
+    const unichar pos = us_char_for_keycode(event.keyCode);
 
-    /* A dead key gives no characters (U.S. International's ' " ` ~ ^, so
-     * the PMD's ":" on the ' key was dead), the key after it a composed one
-     * (á), and a national layout letters beyond ASCII (Czech ě š č ř on the
-     * digits): none of them a key the machine knows. Its keys are positional
-     * anyway (core/src/input_map.c), so take the US character on that key. */
-    if (chr == 0 || (chr >= 0x80 && !(chr >= 0xF700 && chr <= 0xF8FF)))
-        chr = us_char_for_keycode(event.keyCode);
+    /* The machine's keys are positional (core/src/input_map.c maps a
+     * character back to its US key), so where the layout's character is no
+     * help, the key's position is taken instead:
+     * - the digit row always: a national layout puts other characters there,
+     *   some ASCII on another US key (Czech + on 1 became the PMD's { },
+     *   French & " ' ( !), the rest beyond ASCII (Czech ě š č ř ž ý á í é);
+     * - a dead key, which gives no characters (U.S. International's ' " `
+     *   ~ ^, so the PMD's ":" on the ' key was dead), and the composed one
+     *   typed after it (á), or any other character beyond ASCII. */
+    if ((pos >= '0' && pos <= '9') ||
+        chr == 0 || (chr >= 0x80 && !(chr >= 0xF700 && chr <= 0xF8FF)))
+        chr = pos;
     const BOOL keypad = (event.modifierFlags & NSEventModifierFlagNumericPad) != 0 &&
                         !(chr >= 0xF700 && chr <= 0xF8FF);   /* arrows report keypad too */
 

@@ -299,8 +299,19 @@ Next
   position (keyCode -> the US character there) when the characters are
   empty or beyond ASCII: dead keys (' " ` ~ ^), the composed key after one,
   a national layout's letters on the digits (Czech ě š č ř ž ý á í é).
-  Open: GNOME drops a dead key's keyval the same way (dead_acute is no
-  character); the same fallback there would take the hardware keycode.
+  The digit row always goes by position: Czech has + (ASCII) on the 1 key,
+  which went to the US = key, the PMD's { } (French & " ' ( ! the same).
+  Tested on macOS with U.S. International -- PC and Czech.
+  Open:
+  - GNOME drops a dead key's keyval the same way (dead_acute is no
+    character); the same fallback there would take the hardware keycode.
+  - Symbol keys still go by character: a layout with an ASCII symbol on
+    another key than US has it land on the US key of that symbol (Czech
+    = on the US - key). Test making macOS fully positional (keyCode for
+    every printable key, the layout ignored): every layout then types as
+    US does, and a release is always the key pressed (macOS doesn't track
+    a press by key as GNOME does, so Shift changing in between can name
+    another key). Check GPMD85's swap Z/Y option with it (QWERTZ).
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic
