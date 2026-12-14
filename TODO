@@ -227,6 +227,12 @@ Next
   Preferences; RGB, no metadata), in the metainfo by URL at the release's
   tag (v@PROJECT_VERSION@) and at the top of the README.
   (done) v0.1.0 released 2026-11-28.
+- Release 0.3.0 (2026-12-14): project() VERSION 0.3.0; the metainfo's
+  0.2.0 entry is now literal, the 0.3.0 one templated, with its notes
+  (ROM modules pushed by FujiNet, firmware 511dfeebe built in, CONFIG
+  186f965 + lib c7a507e, a reset cancels a push, port 3Eh control bits,
+  pushes in the FujiNet tab, MegaModule pages released, the macOS ":" and
+  digit row).
 - Release 0.2.0 (2026-11-30): project() VERSION 0.2.0; the metainfo's
   0.1.0 entry is now literal, the 0.2.0 one templated, with its notes
   (pmd85-headless shipped, its stdout and --key SHIFT, the 10 Hz FujiNet

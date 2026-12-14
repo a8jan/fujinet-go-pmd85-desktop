@@ -60,7 +60,31 @@
     <!-- The CURRENT release templates its version from @PROJECT_VERSION@, so
          it cannot disagree with the tree; past releases are literal. The
          release job checks that this first entry is still a template. -->
-    <release version="@PROJECT_VERSION@" date="2026-11-30">
+    <release version="@PROJECT_VERSION@" date="2026-12-14">
+      <description>
+        <p>
+          ROM modules come from FujiNet: a .rmm or .mrm image mounted from
+          CONFIG is pushed by FujiNet straight into the MegaModule, by the
+          built-in FujiNet (now fujinet-firmware 511dfeebe) or an external
+          one with firmware from 2026-12-10 on.
+        </p>
+        <ul>
+          <li>The built-in CONFIG is rebuilt with the current fujinet-config
+            and fujinet-lib: failed reads, directory file sizes and a stray
+            byte after a reset during a push are fixed. An untouched copy of
+            the previous one in the ROM folder is replaced.</li>
+          <li>A machine reset cancels a ROM push in progress.</li>
+          <li>The Becker port's control bits on port 3Eh (TX ready, discard
+            what is not sent or not read) match the pmd85pico card.</li>
+          <li>The debugger's FujiNet tab lists ROM pushes.</li>
+          <li>After a smaller ROM image, the MegaModule no longer keeps the
+            later pages of a larger one loaded before.</li>
+          <li>macOS: the PMD's ":" key works with U.S. International, and the
+            digit row types digits with national layouts such as Czech.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.2.0" date="2026-11-30">
       <description>
         <p>
           The pmd85-headless tool now comes with the application: it runs a
