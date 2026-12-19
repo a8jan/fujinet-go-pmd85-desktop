@@ -43,12 +43,15 @@ static const char usage[] =
     "\n"
     "  pmd85-headless [options] [events]\n"
     "\n"
-    "  --model 1|2|2A|3       the machine (2A)\n"
+    "  --model 1|2|2A|3|mato|alfa|alfa2|c2717  the machine (2A): the PMD 85s,\n"
+    "                         Mato, Didaktik Alfa and Alfa 2, Consul 2717\n"
     "  --colors bw|green|rgbm|colorace  the picture (bw): the B&W signal on a\n"
     "                         B&W or green monitor, or a colour signal on a\n"
     "                         colour monitor\n"
     "  --monitor bw|green|color  then another monitor for that signal\n"
     "  --mif85                the MIF 85 music interface fitted (SAA1099, ports ECh-EFh)\n"
+    "  --module none|basic|fujinet  the ROM module (none: the bare monitor):\n"
+    "                         the model's BASIC-G, or the FujiNet CONFIG loader\n"
     "  --load FILE[@ADDR]     a raw image into RAM at ADDR (hex, 0000), once the\n"
     "                         monitor is up; several may be given\n"
     "  --pc ADDR [--sp ADDR]  where it starts (the first --load's address)\n"
@@ -69,6 +72,10 @@ static const char usage[] =
     "                         HOME END INSERT ESC (STOP) SHIFT, F1..F12 (the\n"
     "                         PMD's K0..K11)\n"
     "  --type F:TEXT          type TEXT, a key each 6 frames\n"
+    "  --paste F:TEXT         paste TEXT as the app's Paste does: each\n"
+    "                         character on its PMD key, with Shift; \\n is\n"
+    "                         a line end (EOL), \\\\ a backslash\n"
+    "  --paste-file F:FILE    paste the text of FILE\n"
     "  --shot F:FILE          the screen as a PPM (P6, 288x256 or 384x256)\n"
     "  --cmd F:COMMAND        a debugger console command (the machine paused\n"
     "                         for it), its output on stdout: \"mem _counter 4\",\n"
@@ -84,7 +91,7 @@ static const char usage[] =
     "\n"
     "Exits 0, or 1 with a message when the machine or FujiNet does not start.\n";
 
-enum { EV_KEY_UP, EV_KEY_DOWN, EV_SHOT, EV_CMD, EV_PROFILE, EV_TRACE };
+enum { EV_KEY_UP, EV_KEY_DOWN, EV_SHOT, EV_CMD, EV_PROFILE, EV_TRACE, EV_PASTE };
 
 typedef struct {
     long frame;
@@ -96,6 +103,38 @@ typedef struct {
 
 static event *evs;
 static int nev, cap;
+
+static void die(const char *fmt, const char *arg);
+
+/* --paste's TEXT: \n is a line end, \\ a backslash. */
+static char *unescape(const char *t)
+{
+    char *out = malloc(strlen(t) + 1), *o = out;
+    if (!out) die("%s", "out of memory");
+    for (; *t; t++) {
+        if (t[0] == '\\' && t[1] == 'n') { *o++ = '\n'; t++; }
+        else if (t[0] == '\\' && t[1] == '\\') { *o++ = '\\'; t++; }
+        else *o++ = *t;
+    }
+    *o = 0;
+    return out;
+}
+
+static char *read_text(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    char *buf;
+    long n;
+    if (!f) die("cannot read %s", path);
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    buf = malloc((size_t)n + 1);
+    if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) die("cannot read %s", path);
+    buf[n] = 0;
+    fclose(f);
+    return buf;
+}
 
 static void add_ev(long frame, int kind, uint32_t keysym, uint32_t unicode, const char *text)
 {
@@ -367,7 +406,7 @@ int main(int argc, char **argv)
     const char *symbols = NULL, *fn_addr = NULL, *fn_log = NULL, *prof_out = NULL;
     long frames = 500, pc = -1, sp = -1;
     int signal = PMD85SESSION_SIGNAL_BW, monitor = PMD85SESSION_MONITOR_BW;
-    int model = PMD85SESSION_MODEL_2A, fujinet = 1, nload = 0, profiling = 0, tracing = 0, mif85 = 0;
+    int model = PMD85SESSION_MODEL_2A, module = PMD85SESSION_MODULE_NONE, fujinet = 1, nload = 0, profiling = 0, tracing = 0, mif85 = 0;
     load loads[8];
     pmd85session_paths paths;
     pmd85session_start_opts opts;
@@ -382,9 +421,20 @@ int main(int argc, char **argv)
             NEED();
             model = !strcmp(v, "1") ? PMD85SESSION_MODEL_1 : !strcmp(v, "2") ? PMD85SESSION_MODEL_2
                   : !strcasecmp(v, "2A") ? PMD85SESSION_MODEL_2A : !strcmp(v, "3") ? PMD85SESSION_MODEL_3
+                  : !strcasecmp(v, "mato") ? PMD85SESSION_MODEL_MATO
+                  : !strcasecmp(v, "alfa") ? PMD85SESSION_MODEL_ALFA
+                  : !strcasecmp(v, "alfa2") ? PMD85SESSION_MODEL_ALFA2
+                  : !strcasecmp(v, "c2717") ? PMD85SESSION_MODEL_C2717
                   : -1;
             if (model < 0)
                 die("unknown model %s", v);
+        } else if (!strcmp(a, "--module")) {
+            NEED();
+            module = !strcmp(v, "none") ? PMD85SESSION_MODULE_NONE
+                   : !strcmp(v, "basic") ? PMD85SESSION_MODULE_BASIC
+                   : !strcmp(v, "fujinet") ? PMD85SESSION_MODULE_FUJINET : -1;
+            if (module < 0)
+                die("unknown module %s", v);
         } else if (!strcmp(a, "--load")) {
             const char *at;
             NEED();
@@ -462,6 +512,16 @@ int main(int argc, char **argv)
                 char k[2] = { *rest, 0 };
                 add_key(f, *rest == ' ' ? "SPACE" : k, 3);
             }
+        } else if (!strcmp(a, "--paste")) {
+            long f;
+            NEED();
+            f = frame_arg(v, &rest);
+            add_ev(f, EV_PASTE, 0, 0, unescape(rest));
+        } else if (!strcmp(a, "--paste-file")) {
+            long f;
+            NEED();
+            f = frame_arg(v, &rest);
+            add_ev(f, EV_PASTE, 0, 0, read_text(rest));
         } else if (!strcmp(a, "--shot")) {
             NEED();
             {
@@ -495,9 +555,9 @@ int main(int argc, char **argv)
             die("unknown option %s", a);
         }
     }
-    if (!nload)
-        die("%s", "nothing to run: --load FILE");
-    if (pc < 0)
+    if (!nload && module == PMD85SESSION_MODULE_NONE)
+        die("%s", "nothing to run: --load FILE, or --module");
+    if (pc < 0 && nload)
         pc = loads[0].at;
     qsort(evs, (size_t)nev, sizeof *evs, ev_cmp);
 
@@ -556,7 +616,7 @@ int main(int argc, char **argv)
     opts.video_signal = signal;
     opts.monitor = monitor;
     opts.mif85 = mif85;
-    opts.module = PMD85SESSION_MODULE_NONE;     /* the bare monitor */
+    opts.module = module;
     opts.enable_audio = 0;
     opts.enable_gamepad = 0;
     opts.enable_fujinet = fujinet;
@@ -600,7 +660,8 @@ int main(int argc, char **argv)
         if (pmd85debug_mem_write(d, PMD85DEBUG_SPACE_CPU, loads[i].at, img, (int)n) != (int)n)
             die("%s did not go into RAM", loads[i].path);
     }
-    pmd85debug_regs_set(d, PMD85DEBUG_REG_PC, (unsigned)pc);
+    if (pc >= 0)
+        pmd85debug_regs_set(d, PMD85DEBUG_REG_PC, (unsigned)pc);
     if (tracing)
         pmd85debug_trace_enable(d, 1);
     if (sp >= 0)
@@ -627,6 +688,9 @@ int main(int argc, char **argv)
                 case EV_KEY_DOWN:
                 case EV_KEY_UP:
                     pmd85session_key(s, e->kind == EV_KEY_DOWN, e->keysym, e->unicode, 0, 0);
+                    break;
+                case EV_PASTE:
+                    pmd85session_paste(s, e->text);
                     break;
                 case EV_SHOT:
                     shot(s, e->text);

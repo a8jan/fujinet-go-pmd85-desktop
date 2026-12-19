@@ -75,8 +75,24 @@ one wins.
 | \` | WRK |
 | Page Up / Page Down | RCL / CLR |
 
-Preferences ▸ Input ▸ Keyboard swaps Z and Y (for QWERTZ keyboards) and maps
-the numeric keypad.
+Preferences ▸ Input ▸ Keyboard has two key modes:
+
+- **Positional** (the default): each key is the PMD key in the same place, on
+  any keyboard layout. The symbols are where the PMD has them: `:` is on the
+  key a US keyboard has `'` on. The PMD's keyboard is QWERTZ, so "Swap Z and
+  Y" is on for a QWERTY keyboard and off for a QWERTZ one.
+- **Natural**: a key types the character it types on your computer: `@`, `:`
+  or `"` go to the PMD key that has them, with the PMD's Shift up or down as
+  that needs. AltGr (Option on a Mac) types its characters too. Keys that
+  type no character (arrows, function keys, Enter, Esc, a dead key), and keys
+  with Ctrl held, go by place.
+
+The numeric keypad types digits and operators (another switch there).
+
+**Paste** (Alt+V, or Edit ▸ Paste on a Mac) types the clipboard's text into
+the PMD, each character on its PMD key, a line end as EOL with time for BASIC
+to store the line. A character the PMD has no key for is left out; any key
+stops it.
 
 | App key (Linux) | macOS | |
 |---|---|---|
@@ -84,6 +100,7 @@ the numeric keypad.
 | Alt+Shift+F5 | Cmd+Shift+R | Cold restart |
 | Alt+C | Cmd+Shift+C | The next colours |
 | Alt+T / Alt+P | Cmd+T / Cmd+P | Tape browser / play and stop |
+| Alt+V | Cmd+V | Paste |
 | Alt+F | Ctrl+Cmd+F | Fullscreen |
 | Alt+F12 | Option+F12, Cmd+D | Debugger |
 
@@ -115,8 +132,10 @@ The console's `profile` counts the T-states each routine takes.
 own FujiNet on ports of its own (so the app can stay open). Everything it
 does is scripted and comes back as text or files:
 
-- load raw images into RAM and start at an address;
-- press and type keys at given frames;
+- load raw images into RAM and start at an address, or start a ROM module
+  (`--module basic`: the model's BASIC-G);
+- press and type keys at given frames, or paste text as the app does
+  (`--paste`, `--paste-file`);
 - save screenshots;
 - run debugger commands with the machine paused (`regs`, `mem`, `disasm`,
   `print`...);
@@ -129,6 +148,11 @@ options. An example, a program built for 9000h, its registers after one
 second:
 
     pmd85-headless --load prog.bin@9000 --frames 100 --cmd 50:regs
+
+Or a BASIC listing typed into BASIC-G and run, with a screenshot:
+
+    pmd85-headless --module basic --paste-file 150:prog.bas \
+        --paste 1000:'RUN\n' --shot 1200:out.ppm --frames 1210
 
 - **Installed with the Linux packages** as `/usr/bin/pmd85-headless`.
 - **In the Flatpak:** `flatpak run --filesystem="$PWD"

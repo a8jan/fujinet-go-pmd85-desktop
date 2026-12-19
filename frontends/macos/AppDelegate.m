@@ -335,6 +335,20 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     [self toast:@"RESET"];
 }
 
+/* Edit > Paste with the display focused: the clipboard's text typed into
+ * the PMD (pmd85session_paste). */
+- (void)paste:(id)sender
+{
+    (void)sender;
+    NSString *text = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+    if (!text.length)
+        [self toast:@"No text to paste"];
+    else if (pmd85session_paste(_session, text.UTF8String) == 0)
+        [self toast:@"Nothing the PMD can type"];
+    else
+        [self toast:@"Typing the clipboard — any key stops it"];
+}
+
 - (void)coldRestart:(id)sender
 {
     (void)sender;
@@ -904,6 +918,15 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     [app addItem:[NSMenuItem separatorItem]];
     [app addItemWithTitle:[@"Quit " stringByAppendingString:appName]
                    action:@selector(terminate:) keyEquivalent:@"q"];
+
+    /* Edit: the standard items, to whatever has the keyboard (a Settings
+     * field). With the PMD's display focused Paste reaches -paste: below,
+     * which types the clipboard into the PMD. */
+    NSMenu *edit = [self topMenu:@"Edit" in:bar];
+    [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
 
     /* Machine */
     NSMenu *machine = [self topMenu:@"Machine" in:bar];

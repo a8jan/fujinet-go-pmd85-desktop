@@ -85,9 +85,16 @@ struct pmd85session {
     void *audio;    /* audio_sdl.c state */
     volatile int audio_mute;
 
-    /* ---- input ---- */
+    /* ---- input (keyboard.c) ---- */
     pthread_mutex_t input_mtx;
-    uint8_t key_down[256];  /* HID usages the host keyboard holds */
+    int key_mode;           /* PMD85SESSION_KEYS_* */
+    uint8_t host_mods[8];   /* the host's modifiers held, HID 0xE0..0xE7 */
+    struct key_slot {       /* a held host key, and what it holds on the PMD */
+        uint8_t phys;       /* the host key, 0 = a free slot */
+        uint8_t usage;      /* the PMD key (GPMD85's map, Z/Y swap applied) */
+        int8_t shift;       /* the PMD's Shift: 1 down, 0 up, -1 the host's */
+    } slots[16];
+    uint8_t key_out[256];   /* the usages this session holds down in the machine */
 
     /* ---- joysticks (joy_input.h) and gamepads (gamepad_sdl.c) ---- */
     pthread_mutex_t joy_mtx;
@@ -115,6 +122,18 @@ struct pmd85session {
 
 /* session.c */
 void session_set_error(pmd85session *s, const char *fmt, ...);
+
+/* keyboard.c: a session's keyboard state back to nothing held (a start). */
+void keyboard_reset(pmd85session *s);
+/* pmd_chars.c: the PMD key and Shift that type ASCII character ch on a model
+ * (PMD85SESSION_MODEL_*), before the Z/Y swap; a letter the model has in one
+ * case only types that one. 0 if the model has no key for it. */
+int pmd_char_key(int model, uint32_t ch, unsigned *usage, int *shift);
+/* keyboard.c: a paste's taps (UTF-8 text in, at most max taps out) for a
+ * model, with GPMD85Emulator's Z/Y swap on or off. Exported for tests. */
+struct pmd85host_tap;
+int keyboard_paste_taps(int model, int exchange_zy, const char *utf8,
+                        struct pmd85host_tap *out, int max);
 
 /* settings.c */
 void settings_init(pmd85session *s);

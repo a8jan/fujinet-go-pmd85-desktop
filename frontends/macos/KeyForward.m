@@ -1,12 +1,15 @@
 /*
  * KeyForward: AppKit keys to the session.
  *
- * NSEvent.charactersIgnoringModifiers gives a layout-aware character (Shift
- * still applied, which core/src/input_map.c undoes); the function-key table
- * is X11 keysym values (0xFF52 = XK_Up), the session does the PMD-key
- * translation. The modifiers are keys of the PMD's own (Shift, Ctrl = STOP)
- * and arrive as flagsChanged events, not keyDown/keyUp: their press and
- * release are read from the device-dependent bits of modifierFlags.
+ * A key goes by position: its virtual key code through the session's table
+ * (pmd85session_hid_from_macos_keycode), the same on any layout, so a
+ * release always names the key its press did. With it goes the character
+ * the key typed (event.characters: the layout and Option applied), for the
+ * Natural key mode; a dead key types none. The X11 keysym table below is
+ * only for a key the position table does not know. The modifiers are keys
+ * of the PMD's own (Shift, Ctrl = STOP) and arrive as flagsChanged events,
+ * not keyDown/keyUp: their press and release are read from the
+ * device-dependent bits of modifierFlags.
  *
  * From fujinet-go-coco-desktop's KeyForward.m.
  *
@@ -24,8 +27,6 @@ enum {
     XK_INSERT = 0xFF63, XK_KP_ENTER = 0xFF8D, XK_KP_MULT = 0xFFAA, XK_KP_ADD = 0xFFAB,
     XK_KP_SUB = 0xFFAD, XK_KP_DEC = 0xFFAE, XK_KP_DIV = 0xFFAF, XK_KP_0 = 0xFFB0,
     XK_F1 = 0xFFBE, XK_DELETE = 0xFFFF,
-    XK_SHIFT_L = 0xFFE1, XK_SHIFT_R = 0xFFE2, XK_CONTROL_L = 0xFFE3, XK_CONTROL_R = 0xFFE4,
-    XK_ALT_L = 0xFFE9, XK_ALT_R = 0xFFEA, XK_SUPER_L = 0xFFEB, XK_SUPER_R = 0xFFEC,
 };
 
 static uint32_t keysym_for_char(unichar chr, BOOL keypad)
@@ -67,55 +68,45 @@ static uint32_t keysym_for_char(unichar chr, BOOL keypad)
     }
 }
 
-/* The unshifted US character on the key at a virtual key code (Carbon's
- * kVK_ANSI_*), 0 if none. kVK_ISO_Section (0x0A), the key left of 1 on an ISO
- * keyboard, is where ANSI has the grave key. */
-static unichar us_char_for_keycode(unsigned short code)
+/* The character a key typed, for the Natural key mode: event.characters,
+ * with the layout and Option applied (Option is how a Mac types @ { [ on
+ * many layouts). 0 for none: a dead key, which types nothing until the next
+ * key, a control character, an AppKit function key. */
+static uint32_t typed_char(NSEvent *event)
 {
-    static const char map[0x33] = {
-        [0x00] = 'a', [0x01] = 's', [0x02] = 'd', [0x03] = 'f', [0x04] = 'h',
-        [0x05] = 'g', [0x06] = 'z', [0x07] = 'x', [0x08] = 'c', [0x09] = 'v',
-        [0x0A] = '`', [0x0B] = 'b', [0x0C] = 'q', [0x0D] = 'w', [0x0E] = 'e',
-        [0x0F] = 'r', [0x10] = 'y', [0x11] = 't', [0x12] = '1', [0x13] = '2',
-        [0x14] = '3', [0x15] = '4', [0x16] = '6', [0x17] = '5', [0x18] = '=',
-        [0x19] = '9', [0x1A] = '7', [0x1B] = '-', [0x1C] = '8', [0x1D] = '0',
-        [0x1E] = ']', [0x1F] = 'o', [0x20] = 'u', [0x21] = '[', [0x22] = 'i',
-        [0x23] = 'p', [0x25] = 'l', [0x26] = 'j', [0x27] = '\'', [0x28] = 'k',
-        [0x29] = ';', [0x2A] = '\\', [0x2B] = ',', [0x2C] = '/', [0x2D] = 'n',
-        [0x2E] = 'm', [0x2F] = '.', [0x32] = '`',
-    };
-    return code < sizeof map ? (unichar)map[code] : 0;
+    if (event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand))
+        return 0;   /* by position then */
+    NSString *chars = event.characters;
+    if (chars.length != 1) return 0;
+    const unichar c = [chars characterAtIndex:0];
+    if (c < 0x20 || c == 0x7F) return 0;
+    if (c >= 0xF700 && c <= 0xF8FF) return 0;
+    if (c >= 0xD800 && c <= 0xDFFF) return 0;
+    return c;
 }
 
-BOOL PmdKeyFromEvent(NSEvent *event, uint32_t *keysym, uint32_t *unicode)
+BOOL PmdKeyFromEvent(NSEvent *event, unsigned *usage, uint32_t *keysym, uint32_t *unicode)
 {
-    NSString *chars = event.charactersIgnoringModifiers;
-    unichar chr = chars.length ? [chars characterAtIndex:0] : 0;
-    const unichar pos = us_char_for_keycode(event.keyCode);
-
-    /* The machine's keys are positional (core/src/input_map.c maps a
-     * character back to its US key), so where the layout's character is no
-     * help, the key's position is taken instead:
-     * - the digit row always: a national layout puts other characters there,
-     *   some ASCII on another US key (Czech + on 1 became the PMD's { },
-     *   French & " ' ( !), the rest beyond ASCII (Czech ě š č ř ž ý á í é);
-     * - a dead key, which gives no characters (U.S. International's ' " `
-     *   ~ ^, so the PMD's ":" on the ' key was dead), and the composed one
-     *   typed after it (á), or any other character beyond ASCII. */
-    if ((pos >= '0' && pos <= '9') ||
-        chr == 0 || (chr >= 0x80 && !(chr >= 0xF700 && chr <= 0xF8FF)))
-        chr = pos;
-    const BOOL keypad = (event.modifierFlags & NSEventModifierFlagNumericPad) != 0 &&
-                        !(chr >= 0xF700 && chr <= 0xF8FF);   /* arrows report keypad too */
-
-    *keysym = keysym_for_char(chr, keypad);
-    *unicode = (chr >= 0x20 && chr < 0x7F) ? chr : 0;
-    if (!*keysym && *unicode) *keysym = *unicode;   /* printable ASCII: the keysym is the char */
-    return *keysym != 0;
+    /* The key by position (the session's table of Apple's virtual key
+     * codes); the keysym only for a key the table has no position for. */
+    *usage = event.keyCode == 0x72 /* kVK_Help, where Insert is */
+                 ? 0x49 : pmd85session_hid_from_macos_keycode(event.keyCode);
+    *unicode = typed_char(event);
+    *keysym = 0;
+    if (!*usage) {
+        NSString *chars = event.charactersIgnoringModifiers;
+        const unichar chr = chars.length ? [chars characterAtIndex:0] : 0;
+        const BOOL keypad = (event.modifierFlags & NSEventModifierFlagNumericPad) != 0 &&
+                            !(chr >= 0xF700 && chr <= 0xF8FF);   /* arrows report keypad too */
+        *keysym = keysym_for_char(chr, keypad);
+        if (!*keysym && chr >= 0x20 && chr < 0x7F) *keysym = chr;
+    }
+    return *usage != 0 || *keysym != 0;
 }
 
 void PmdForwardKey(pmd85session *session, NSEvent *event, int down)
 {
+    unsigned usage = 0;
     uint32_t keysym = 0, unicode = 0;
 
     if (!session) return;
@@ -126,12 +117,16 @@ void PmdForwardKey(pmd85session *session, NSEvent *event, int down)
     if (down && (event.modifierFlags & NSEventModifierFlagOption) &&
         event.keyCode == 111 /* kVK_F12 */)
         return;   /* Option+F12: the debugger's, as Alt+F12 elsewhere */
-    if (!PmdKeyFromEvent(event, &keysym, &unicode))
+    if (!PmdKeyFromEvent(event, &usage, &keysym, &unicode))
         return;
-    pmd85session_key(session, down, keysym, unicode,
-                     (event.modifierFlags & NSEventModifierFlagControl) != 0,
-                     (event.modifierFlags & NSEventModifierFlagShift) != 0);
+    pmd85session_key_event(session, down, usage, keysym, unicode);
 }
+
+/* The modifiers' positions (USB HID usages). */
+enum {
+    HID_LCTRL = 0xE0, HID_LSHIFT = 0xE1, HID_LALT = 0xE2, HID_LGUI = 0xE3,
+    HID_RCTRL = 0xE4, HID_RSHIFT = 0xE5, HID_RALT = 0xE6, HID_RGUI = 0xE7,
+};
 
 /* The device-dependent modifier bits (IOKit's NX_DEVICE*KEYMASK) say which
  * side is down. */
@@ -142,36 +137,36 @@ enum {
 
 void PmdForwardModifier(pmd85session *session, NSEvent *event)
 {
-    uint32_t keysym;
+    unsigned usage;
     unsigned bit;
     const NSUInteger flags = event.modifierFlags;
 
     if (!session) return;
     switch (event.keyCode) {
-    case 56: keysym = XK_SHIFT_L;   bit = DEV_LSHIFT; break;
-    case 60: keysym = XK_SHIFT_R;   bit = DEV_RSHIFT; break;
-    case 59: keysym = XK_CONTROL_L; bit = DEV_LCTL;   break;
-    case 62: keysym = XK_CONTROL_R; bit = DEV_RCTL;   break;
-    case 58: keysym = XK_ALT_L;     bit = DEV_LALT;   break;
-    case 61: keysym = XK_ALT_R;     bit = DEV_RALT;   break;
-    case 55: keysym = XK_SUPER_L;   bit = DEV_LCMD;   break;
-    case 54: keysym = XK_SUPER_R;   bit = DEV_RCMD;   break;
+    case 56: usage = HID_LSHIFT; bit = DEV_LSHIFT; break;
+    case 60: usage = HID_RSHIFT; bit = DEV_RSHIFT; break;
+    case 59: usage = HID_LCTRL;  bit = DEV_LCTL;   break;
+    case 62: usage = HID_RCTRL;  bit = DEV_RCTL;   break;
+    case 58: usage = HID_LALT;   bit = DEV_LALT;   break;
+    case 61: usage = HID_RALT;   bit = DEV_RALT;   break;
+    case 55: usage = HID_LGUI;   bit = DEV_LCMD;   break;
+    case 54: usage = HID_RGUI;   bit = DEV_RCMD;   break;
     default: return;   /* Caps Lock, Fn: not the PMD's */
     }
     const int down = (flags & bit) != 0;
-    if (down && (keysym == XK_SUPER_L || keysym == XK_SUPER_R)) {
+    const BOOL command = usage == HID_LGUI || usage == HID_RGUI;
+    if (down && command) {
         /* With Command held AppKit sends no key-up for a letter let go, so
          * nothing held before it may outlive it: let go of everything, then
          * hold Command (the PMD's keyboard is ignored while it is). */
         pmd85session_release_all(session);
     }
-    pmd85session_key(session, down, keysym, 0, (flags & NSEventModifierFlagControl) != 0,
-                     (flags & NSEventModifierFlagShift) != 0);
-    if (!down && (keysym == XK_SUPER_L || keysym == XK_SUPER_R)) {
+    pmd85session_key_event(session, down, usage, 0, 0);
+    if (!down && command) {
         /* Shift or Ctrl still held when Command goes: the PMD has them again */
-        if (flags & DEV_LSHIFT) pmd85session_key(session, 1, XK_SHIFT_L, 0, 0, 1);
-        if (flags & DEV_RSHIFT) pmd85session_key(session, 1, XK_SHIFT_R, 0, 0, 1);
-        if (flags & DEV_LCTL) pmd85session_key(session, 1, XK_CONTROL_L, 0, 1, 0);
-        if (flags & DEV_RCTL) pmd85session_key(session, 1, XK_CONTROL_R, 0, 1, 0);
+        if (flags & DEV_LSHIFT) pmd85session_key_event(session, 1, HID_LSHIFT, 0, 0);
+        if (flags & DEV_RSHIFT) pmd85session_key_event(session, 1, HID_RSHIFT, 0, 0);
+        if (flags & DEV_LCTL) pmd85session_key_event(session, 1, HID_LCTRL, 0, 0);
+        if (flags & DEV_RCTL) pmd85session_key_event(session, 1, HID_RCTRL, 0, 0);
     }
 }

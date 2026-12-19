@@ -125,6 +125,12 @@ static NSString *str(const char *s)
     return row;
 }
 
+static const char *key_mode_name(int i)
+{
+    static const char *const n[] = { "Positional", "Natural" };
+    return i >= 0 && i < 2 ? n[i] : NULL;
+}
+
 static const char *aspect_name(int i)
 {
     static const char *const n[] = { "TV (4:3)", "Square pixels", "Integer scale" };
@@ -221,10 +227,17 @@ static NSView *blank(void)
 /* The keyboard: the first rows of the Input tab. */
 - (NSArray<NSArray<NSView *> *> *)keyboardRows
 {
+    NSPopUpButton *keys = [self popup:key_mode_name selected:pmd85session_key_mode(_session)
+                               action:@selector(keyModeChanged:)];
     return @[
         @[ [self heading:@"Keyboard"], blank() ],
-        @[ blank(), [self check:@"Swap Z and Y (QWERTZ keyboards)" key:"exchange_zy" def:1
-                           kind:KIND_KEYBOARD] ],
+        @[ [NSTextField labelWithString:@"Keys:"], keys ],
+        @[ blank(), [self note:@"Positional: each key is the PMD key in its place, on any layout. "
+                               @"Natural: a key types the character it types on the Mac (the "
+                               @"PMD's Shift as that needs); keys with no character go by place. "
+                               @"Edit ▸ Paste (Cmd+V) types the clipboard; any key stops it."] ],
+        @[ blank(), [self check:@"Swap Z and Y (positional keys: on for QWERTY, off for QWERTZ)"
+                            key:"exchange_zy" def:1 kind:KIND_KEYBOARD] ],
         @[ blank(), [self check:@"Numeric keypad types digits and operators" key:"numpad" def:1
                            kind:KIND_KEYBOARD] ],
         @[ blank(), [self note:@"F1–F12 are K0–K11 (FujiNet CONFIG starts with K10 = F11: "
@@ -528,6 +541,11 @@ static NSView *blank(void)
     }
     pmd85session_set_module(_session, m);
     [self refreshModule];
+}
+
+- (void)keyModeChanged:(NSPopUpButton *)p
+{
+    pmd85session_set_key_mode(_session, (int)p.indexOfSelectedItem);
 }
 
 - (void)signalChanged:(NSPopUpButton *)p

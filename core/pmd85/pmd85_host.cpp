@@ -27,6 +27,7 @@
 #include <cstring>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <condition_variable>
@@ -214,6 +215,73 @@ int pmd85host_drain_keys(void (*sink)(int down, int usage))
         g_key_queue.swap(later);
     }
     return delivered;
+}
+
+/* ---- typing (paste) ------------------------------------------------------- */
+
+/* Played under g_key_mtx, onto the same queue as the keyboard's events, so
+ * the drain's "a key is seen for at least one frame" holds for them too.
+ * They are not g_key_held_ui's: a focus change (release_all) leaves a paste
+ * alone. */
+#define TYPE_MAX_TAPS 65536
+static std::deque<pmd85host_tap> g_type_q;
+static pmd85host_tap g_type_cur;
+static bool g_type_holding;
+static int g_type_wait;          /* frames left in the current hold or gap */
+
+int pmd85host_type(const pmd85host_tap *taps, int n)
+{
+    std::lock_guard<std::mutex> lk(g_key_mtx);
+    int took = 0;
+    for (; took < n && g_type_q.size() < TYPE_MAX_TAPS; took++)
+        g_type_q.push_back(taps[took]);
+    return took;
+}
+
+int pmd85host_type_pending(void)
+{
+    std::lock_guard<std::mutex> lk(g_key_mtx);
+    return (int)g_type_q.size() + (g_type_holding ? 1 : 0);
+}
+
+static void type_release_locked(void)
+{
+    if (!g_type_holding) return;
+    for (int i = 0; i < 2; i++)
+        if (g_type_cur.keys[i]) g_key_queue.push_back({ 0, g_type_cur.keys[i] });
+    g_type_holding = false;
+}
+
+void pmd85host_type_cancel(void)
+{
+    std::lock_guard<std::mutex> lk(g_key_mtx);
+    type_release_locked();
+    g_type_q.clear();
+    g_type_wait = 0;
+}
+
+void pmd85host_type_service(void)
+{
+    std::lock_guard<std::mutex> lk(g_key_mtx);
+    if (g_type_wait > 0 && --g_type_wait > 0) return;
+    if (g_type_holding) {
+        type_release_locked();
+        g_type_wait = g_type_cur.gap;
+        if (g_type_wait > 0) return;
+    }
+    if (g_type_q.empty()) return;
+    /* the machine ignores its keyboard while Alt or Super is held: the
+     * shortcut that pasted (Alt+V, Cmd+V) is let go of first */
+    if (g_key_held_ui[0xE2] || g_key_held_ui[0xE3] || g_key_held_ui[0xE6] ||
+        g_key_held_ui[0xE7])
+        return;
+    g_type_cur = g_type_q.front();
+    g_type_q.pop_front();
+    /* Shift (a modifier) first, so the scan never sees the key without it */
+    for (int i = 0; i < 2; i++)
+        if (g_type_cur.keys[i]) g_key_queue.push_back({ 1, g_type_cur.keys[i] });
+    g_type_holding = true;
+    g_type_wait = g_type_cur.hold > 0 ? g_type_cur.hold : 1;
 }
 
 /* ---- joystick / state atomics --------------------------------------------- */
@@ -1691,6 +1759,9 @@ int pmd85host_core_start(const pmd85host_config *cfg)
     {
         std::lock_guard<std::mutex> lk(g_key_mtx);
         g_key_queue.clear();
+        g_type_q.clear();
+        g_type_holding = false;
+        g_type_wait = 0;
         memset(g_key_held_ui, 0, sizeof g_key_held_ui);
     }
     pmd85host_clear_audio();
@@ -1825,6 +1896,7 @@ void pmd85host_core_run_frame(void)
     g_tape_settings.autoStop = (TAutoStopType)g_tape_autostop.load();
     tape_service();
 
+    pmd85host_type_service();
     pmd85host_drain_keys(key_sink);
     g_machine->RunFrame();
     publish_state(g_machine);

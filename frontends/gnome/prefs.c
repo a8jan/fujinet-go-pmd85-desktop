@@ -66,6 +66,12 @@ static const char *scaling_name(int i)
     return (i >= 0 && i < 3) ? scaling_names[i] : NULL;
 }
 
+static const char *key_mode_name(int i)
+{
+    static const char *const names[] = { "Positional", "Natural" };
+    return (i >= 0 && i < 2) ? names[i] : NULL;
+}
+
 static GtkWidget *combo_row(const char *title, const char *subtitle,
                             const char *(*name_at)(int), int selected,
                             GCallback changed, gpointer data)
@@ -303,6 +309,14 @@ static void keyboard_changed(GObject *row, GParamSpec *p, gpointer ud)
     pmd85session_hard_reset(st->session);
 }
 
+/* The key mode: at once (it lets go of every key). */
+static void key_mode_changed(GObject *row, GParamSpec *p, gpointer ud)
+{
+    PrefsState *st = ud;
+    (void)p;
+    pmd85session_set_key_mode(st->session, selected(row));
+}
+
 /* A session option: stored, applied on close. */
 static void session_switch_changed(GObject *row, GParamSpec *p, gpointer ud)
 {
@@ -423,9 +437,15 @@ static AdwPreferencesGroup *keyboard_group(PrefsState *st)
         "F1\xe2\x80\x93" "F12 are K0\xe2\x80\x93" "K11, Esc and Ctrl are STOP, "
         "Tab is C-D, ` is WRK, PgUp/PgDn are RCL/CLR. The app's keys: "
         "Alt+F fullscreen, Alt+C colors, Alt+T tape browser, Alt+P tape play/stop, "
-        "Alt+F5 RESET, Alt+Shift+F5 cold restart, Alt+F12 debugger.");
+        "Alt+V paste, Alt+F5 RESET, Alt+Shift+F5 cold restart, Alt+F12 debugger.");
+    adw_preferences_group_add(keyb, combo_row("Keys",
+        "Positional: each key is the PMD key in its place, on any layout. "
+        "Natural: a key types the character it types here (the PMD's Shift "
+        "as that needs); keys with no character go by place.",
+        key_mode_name, pmd85session_key_mode(s), G_CALLBACK(key_mode_changed), st));
     adw_preferences_group_add(keyb, switch_row("Swap Z and Y",
-        "For QWERTZ keyboards", pmd85session_get_int(s, "exchange_zy", 1),
+        "Positional keys: on for a QWERTY keyboard (the PMD's is QWERTZ), "
+        "off for a QWERTZ one", pmd85session_get_int(s, "exchange_zy", 1),
         "exchange_zy", G_CALLBACK(keyboard_changed), st));
     adw_preferences_group_add(keyb, switch_row("Numeric keypad",
         "Type digits and operators from the keypad",

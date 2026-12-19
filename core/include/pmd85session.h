@@ -225,8 +225,36 @@ int  pmd85session_frame_rate_mhz(const pmd85session *s);
 
 /* ---- input ---------------------------------------------------------------- */
 
-/* A host key (X11/xkb keysym + its unicode, as every frontend produces) onto
- * the PMD keyboard. Positional: the physical key on a US layout. */
+/* The key modes (settings.ini "key_mode"). POSITIONAL: a host key is the
+ * PMD key in its place, by position, on any layout. NATURAL: a key types the
+ * character it types on the host (the PMD key that has it, with the PMD's
+ * Shift as it needs); keys without one, or with Ctrl or Super/Command held,
+ * go by position. Setting it lets go of every key. */
+enum {
+    PMD85SESSION_KEYS_POSITIONAL = 0,
+    PMD85SESSION_KEYS_NATURAL = 1,
+};
+void pmd85session_set_key_mode(pmd85session *s, int mode);
+int  pmd85session_key_mode(pmd85session *s);
+
+/* A host key: usage is its position, the USB HID usage of the physical key
+ * (pmd85session_hid_from_* below), 0 when the frontend has none -- then the
+ * keysym (X11/xkb) is taken back to its key on a US layout, as
+ * pmd85session_key does. unicode is the character the key typed, 0 for none
+ * (a dead key, a control character); the Natural mode types it. A release
+ * lets go of what its press held. A key pressed stops a paste. */
+void pmd85session_key_event(pmd85session *s, int down, unsigned usage,
+                            uint32_t keysym, uint32_t unicode);
+/* A key's position from a native key code: Linux evdev (GTK and Qt report
+ * it plus 8), macOS NSEvent.keyCode, a Windows scan code (set 1, E0 =
+ * extended). 0 for a key with no keyboard usage. */
+uint32_t pmd85session_hid_from_evdev(unsigned code);
+uint32_t pmd85session_hid_from_macos_keycode(unsigned keycode);
+uint32_t pmd85session_hid_from_win_scancode(unsigned scancode, int extended);
+
+/* A host key by keysym (X11/xkb + its unicode) onto the PMD keyboard, by
+ * position: its key on a US layout. For scripts and tests (pmd85-headless's
+ * --key); the frontends use pmd85session_key_event. */
 void pmd85session_key(pmd85session *s, int down, uint32_t keysym,
                       uint32_t unicode, int ctrl_down, int shift_down);
 /* The pure mapping behind it: keysym -> USB HID usage (what GPMD85Emulator's
@@ -235,8 +263,18 @@ void pmd85session_key(pmd85session *s, int down, uint32_t keysym,
  * own. */
 int  pmd85_key_from_event(uint32_t keysym, uint32_t unicode, int ctrl_down,
                           int shift_down, unsigned *usage_out);
-/* Let go of every key (the window lost focus). */
+/* Let go of every key (the window lost focus). A paste goes on. */
 void pmd85session_release_all(pmd85session *s);
+
+/* Paste: UTF-8 text typed into the PMD a key at a time, each character on
+ * the PMD key that has it (Shift as it needs; the model's layout), a line
+ * end as EOL with time for BASIC to store the line. CR LF is one line end, a
+ * tab a space; a character the PMD has no key for is left out. Returns how
+ * many keys were queued; it plays on while the machine runs, and stops at a
+ * key pressed or at cancel. pending is the keys still to type. */
+int  pmd85session_paste(pmd85session *s, const char *utf8);
+int  pmd85session_paste_pending(pmd85session *s);
+void pmd85session_paste_cancel(pmd85session *s);
 
 /* Joystick 4004/482 on GPIO port 0 (A) or 1 (B): PMD85SESSION_JOY_* bits. */
 enum {

@@ -86,6 +86,9 @@ add_library(pmd85session STATIC
   src/settings.c
   src/paths.c
   src/input_map.c
+  src/keyboard.c
+  src/hid_keys.c
+  src/pmd_chars.c
   src/audio_sdl.c
   src/gamepad_sdl.c
   src/joy_input.c
@@ -148,6 +151,19 @@ endif()
 add_executable(input_map_test tests/input_map_test.c)
 target_link_libraries(input_map_test pmd85session)
 add_test(NAME input_map COMMAND input_map_test)
+
+add_executable(keyboard_test tests/keyboard_test.c)
+target_link_libraries(keyboard_test pmd85session)
+target_include_directories(keyboard_test PRIVATE src)
+add_test(NAME keyboard COMMAND keyboard_test)
+
+# The Natural mode's and paste's character table against the monitors' own
+# keyboard routine, on every model with it (pmd85-headless, real time, the
+# models in parallel: about 15 s).
+add_test(NAME paste_probe
+  COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/paste_probe.py"
+          $<TARGET_FILE:pmd85-headless> "${CMAKE_CURRENT_SOURCE_DIR}/src/pmd_chars_table.h")
+set_tests_properties(paste_probe PROPERTIES TIMEOUT 300)
 
 add_executable(hostport_test tests/hostport_test.c)
 target_link_libraries(hostport_test pmd85session)

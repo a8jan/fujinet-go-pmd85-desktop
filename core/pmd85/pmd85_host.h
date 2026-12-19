@@ -179,6 +179,22 @@ void pmd85host_release_all_keys(void);
  * to sink(down, usage) in order, holding back a release whose press came in
  * the same drain. Returns how many it delivered. */
 int  pmd85host_drain_keys(void (*sink)(int down, int usage));
+/* Typing (paste): taps played one frame at a time, ahead of the queue
+ * above. A tap holds its keys (HID usages, 0 = none; Shift is a key) for
+ * `hold` frames, then lets go and waits `gap` frames. Any thread. type
+ * queues what fits and returns how many it took; cancel lets go of the
+ * current tap's keys and drops the rest. */
+typedef struct pmd85host_tap {
+    uint8_t keys[2];
+    uint8_t hold;
+    uint8_t gap;
+} pmd85host_tap;
+int  pmd85host_type(const pmd85host_tap *taps, int n);
+int  pmd85host_type_pending(void);
+void pmd85host_type_cancel(void);
+/* One frame of typing (what the frame loop does before draining the queue),
+ * exported for tests. */
+void pmd85host_type_service(void);
 /* port 0 = GPIO port A, 1 = port B; bits are PMD85_JOY_*. Any thread. */
 void pmd85host_set_joystick(int port, unsigned bits);
 /* The host pointer for the Mouse 602, as a position on the PMD's screen in

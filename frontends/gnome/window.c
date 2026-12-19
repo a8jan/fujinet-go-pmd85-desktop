@@ -2,9 +2,9 @@
  * Pmd85Window: main window of the GNOME frontend. Header bar + menu over the
  * emulator display; keyboard capture routes every key to the PMD 85 except
  * the Alt hotkeys (upstream GPMD85's, and the debugger): Alt+F fullscreen,
- * Alt+C colors, Alt+T tape browser, Alt+P tape play/stop, Alt+F5 RESET,
- * Alt+Shift+F5 cold restart, Alt+F12 debugger. Ctrl (STOP) and Shift are the
- * PMD's own modifiers, so no hotkey uses them.
+ * Alt+C colors, Alt+T tape browser, Alt+P tape play/stop, Alt+V paste,
+ * Alt+F5 RESET, Alt+Shift+F5 cold restart, Alt+F12 debugger. Ctrl (STOP) and
+ * Shift are the PMD's own modifiers, so no hotkey uses them.
  *
  * The PMD keeps more of the keyboard than the other family apps: its function
  * keys K0..K11 are F1..F12 (FujiNet CONFIG boots with K10 = F11), so neither
@@ -31,8 +31,6 @@
 #include "fujilog.h"
 #include "tape.h"
 
-/* X11 and Wayland keycodes are the evdev code + 8: all of a keyboard's fit */
-#define KEYCODES_TRACKED 512
 
 struct _Pmd85Window {
     AdwApplicationWindow parent_instance;
@@ -50,16 +48,6 @@ struct _Pmd85Window {
     int last_rom_loads;
     unsigned pad_event;   /* the last gamepad connect/disconnect toasted */
     guint hot_key;        /* an Alt hotkey that went down: its release stays here */
-    /* What each physical key held down was given to the machine as, so its
-     * release lets go of that same key. GDK translates a release with the
-     * modifiers held then: with Shift down, Alt_L is Meta_L (xkb's pc
-     * symbols), so Shift and Alt let go in another order than they went
-     * down left Alt or Meta held in the machine -- which blanks the whole
-     * PMD keyboard (upstream reserves them for its hotkeys). */
-    struct {
-        guint keyval;
-        gboolean ctrl, shift, held;
-    } held[KEYCODES_TRACKED];
 };
 
 G_DEFINE_FINAL_TYPE(Pmd85Window, pmd85_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -389,7 +377,13 @@ static gboolean status_tick(gpointer user_data)
 
 /* ---- keyboard capture ---------------------------------------------------
  * Both press and release are forwarded: the machine's keyboard matrix tracks
- * held keys, and a missed release leaves that key down inside the PMD. */
+ * held keys, and a missed release leaves that key down inside the PMD.
+ *
+ * A key goes to the session by position -- the hardware keycode (X11 and
+ * Wayland: the evdev code + 8) through the session's table, the same on any
+ * layout, so a release always names the key its press did -- with the
+ * character it typed for the Natural key mode. A dead key types none. Only
+ * a key the table has no position for goes by its keyval. */
 
 /* An Alt hotkey (k lowercased); FALSE when k is none. The PMD's matrix
  * ignores keys while Alt is held (upstream's hotkey modifier), so these
@@ -421,6 +415,9 @@ static gboolean hotkey(Pmd85Window *self, guint k, GdkModifierType state)
     case GDK_KEY_F12:
         pmd85_debugger_toggle(GTK_WINDOW(self), self->session);
         return TRUE;
+    case GDK_KEY_v:
+        g_action_group_activate_action(g, "paste", NULL);
+        return TRUE;
     }
     return FALSE;
 }
@@ -429,8 +426,8 @@ static gboolean window_key(Pmd85Window *self, guint keyval, guint keycode,
                            GdkModifierType state, gboolean down)
 {
     const guint k = gdk_keyval_to_lower(keyval);
-    gboolean ctrl = (state & GDK_CONTROL_MASK) != 0;
-    gboolean shift = (state & GDK_SHIFT_MASK) != 0;
+    const unsigned usage = keycode >= 8 ? pmd85session_hid_from_evdev(keycode - 8) : 0;
+    guint32 unicode = gdk_keyval_to_unicode(keyval);
 
     if (self->hot_key && k == self->hot_key) {
         /* its auto-repeat and its release */
@@ -442,36 +439,15 @@ static gboolean window_key(Pmd85Window *self, guint keyval, guint keycode,
         self->hot_key = k;
         return TRUE;
     }
-
-    if (keycode < KEYCODES_TRACKED) {
-        if (down) {
-            if (self->held[keycode].held && self->held[keycode].keyval != keyval)
-                /* the same key again as another symbol (a modifier changed
-                 * while it repeats): the first one goes */
-                pmd85session_key(self->session, 0, self->held[keycode].keyval,
-                                 gdk_keyval_to_unicode(self->held[keycode].keyval),
-                                 self->held[keycode].ctrl, self->held[keycode].shift);
-            self->held[keycode].keyval = keyval;
-            self->held[keycode].ctrl = ctrl;
-            self->held[keycode].shift = shift;
-            self->held[keycode].held = TRUE;
-        } else if (self->held[keycode].held) {
-            /* its release is the key it went down as */
-            keyval = self->held[keycode].keyval;
-            ctrl = self->held[keycode].ctrl;
-            shift = self->held[keycode].shift;
-            self->held[keycode].held = FALSE;
-        }
-    }
-    pmd85session_key(self->session, down ? 1 : 0, keyval, gdk_keyval_to_unicode(keyval), ctrl,
-                     shift);
+    if (unicode < 0x20 || unicode == 0x7F)
+        unicode = 0;   /* a control character: the key says it */
+    pmd85session_key_event(self->session, down ? 1 : 0, usage, keyval, unicode);
     return TRUE;
 }
 
-/* Every key let go: the machine's (the session's own list) and ours. */
+/* Every key let go (the session keeps the list). */
 static void release_all_keys(Pmd85Window *self)
 {
-    memset(self->held, 0, sizeof self->held);
     pmd85session_release_all(self->session);
 }
 
@@ -523,6 +499,31 @@ void pmd85_window_sync_menu(Pmd85Window *self)
     set_radio_state(self, "module", pmd85session_module(self->session));
     set_radio_state(self, "video-signal", pmd85session_video_signal(self->session));
     set_radio_state(self, "monitor", pmd85session_monitor(self->session));
+}
+
+/* Paste: the clipboard's text typed into the PMD (pmd85session_paste). */
+static void paste_got_text(GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    Pmd85Window *self = PMD85_WINDOW(user_data);
+    char *text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source), res, NULL);
+    if (!text || !*text) {
+        pmd85_window_toast(self, "No text to paste");
+    } else if (pmd85session_paste(self->session, text) == 0) {
+        pmd85_window_toast(self, "Nothing the PMD can type");
+    } else {
+        pmd85_window_toast(self, "Typing the clipboard \xe2\x80\x94 any key stops it");
+    }
+    g_free(text);
+    g_object_unref(self);
+}
+
+static void action_paste(GSimpleAction *action, GVariant *param, gpointer user_data)
+{
+    Pmd85Window *self = PMD85_WINDOW(user_data);
+    (void)action;
+    (void)param;
+    gdk_clipboard_read_text_async(gtk_widget_get_clipboard(GTK_WIDGET(self)), NULL,
+                                  paste_got_text, g_object_ref(self));
 }
 
 static void action_reset(GSimpleAction *action, GVariant *param,
@@ -1230,6 +1231,7 @@ static GMenu *build_menu(GMenu *disks)
         g_object_unref(deck);
         g_object_unref(tape);
     }
+    g_menu_append(machine, "Paste Text (Alt+V)", "win.paste");
     g_menu_append(machine, "RESET (Alt+F5)", "win.reset");
     g_menu_append(machine, "Cold Restart (Alt+Shift+F5)", "win.cold");
     g_menu_append_section(menu, "Machine", G_MENU_MODEL(machine));
@@ -1269,6 +1271,7 @@ static GMenu *build_menu(GMenu *disks)
 
 static const GActionEntry win_actions[] = {
     {.name = "reset", .activate = action_reset},
+    {.name = "paste", .activate = action_paste},
     {.name = "cold", .activate = action_cold},
     {.name = "debugger", .activate = action_debugger},
     {.name = "fullscreen", .activate = action_fullscreen},

@@ -636,7 +636,9 @@ int pmd85session_start(pmd85session *s, const pmd85session_start_opts *opts)
     s->frame_w = 0;
     s->frame_h = 0;
     s->core_started = 0;
-    memset(s->key_down, 0, sizeof(s->key_down));
+    keyboard_reset(s);
+    s->key_mode = pmd85session_get_int(s, "key_mode", PMD85SESSION_KEYS_POSITIONAL) ==
+                  PMD85SESSION_KEYS_NATURAL ? PMD85SESSION_KEYS_NATURAL : PMD85SESSION_KEYS_POSITIONAL;
     s->running = 1;
     if (pthread_create(&s->emu_thread, NULL, emu_thread_main, s) != 0) {
         s->running = 0;
@@ -874,28 +876,7 @@ int pmd85session_mega_size(const pmd85session *s)
 /** Input / audio                                                          **/
 /****************************************************************************/
 
-void pmd85session_key(pmd85session *s, int down, uint32_t keysym,
-                      uint32_t unicode, int ctrl_down, int shift_down)
-{
-    unsigned usage;
-    if (!s) return;
-    if (!pmd85_key_from_event(keysym, unicode, ctrl_down, shift_down, &usage))
-        return;
-    if (usage == 0 || usage > 255) return;
-    pthread_mutex_lock(&s->input_mtx);
-    s->key_down[usage] = down ? 1 : 0;
-    pthread_mutex_unlock(&s->input_mtx);
-    pmd85host_inject_key(down, (int)usage);
-}
-
-void pmd85session_release_all(pmd85session *s)
-{
-    if (!s) return;
-    pthread_mutex_lock(&s->input_mtx);
-    memset(s->key_down, 0, sizeof(s->key_down));
-    pthread_mutex_unlock(&s->input_mtx);
-    pmd85host_release_all_keys();
-}
+/* The keyboard: keyboard.c. */
 
 /****************************************************************************/
 /** The PMD 32's disks                                                      **/
