@@ -154,6 +154,50 @@ FujiNet now delivers cartridge ROMs: it pushes them over the same link
 (fujinet-firmware #2660/#2661). The built-in FujiNet does; an external one
 needs a firmware from 2026-12-10 on (511dfeebe).
 
+### Over a serial port (socat)
+
+The Becker port is a TCP connection, so for debugging, `socat` can put a
+serial port in its path: the emulator connects to socat, and socat passes
+the bytes to a tty. Use an external FujiNet in Preferences, at
+`127.0.0.1:65505`, so the built-in one does not hold the port.
+
+- **fujinet-pc on a pseudo-terminal**, to test its serial path (what it uses
+  for a real port such as pmd85pico's `ttyACM0`) instead of Bus over IP:
+
+      socat -d -d -x \
+        PTY,link=/tmp/ttyFN0,raw,echo=0,unlink-close=0 \
+        TCP-LISTEN:65505,bind=127.0.0.1,reuseaddr,fork,max-children=1
+
+  and in fujinet-pc's `fnconfig.ini`:
+
+      [BOIP]
+      enabled=0
+
+      [Serial]
+      port=/tmp/ttyFN0
+      baud=115200
+
+  A pseudo-terminal has no baud pacing and is not USB, so this tests
+  fujinet-pc's serial handling only, not the timing of a real link.
+  fujinet-pc logs a harmless "TIOCGSERIAL failed" warning on it.
+- **A real serial port**, e.g. a FujiNet device that talks DriveWire on a
+  USB serial port: the same command with the port in place of the `PTY`
+  address, `/dev/ttyACM0,raw,echo=0,b115200`. Opening a port can reset some
+  boards (DTR/RTS); socat keeps it open, so that happens once.
+
+What the options do:
+- `fork` makes socat open the tty once and serve each emulator connection
+  in a child process, so the tty outlives a disconnect.
+- `unlink-close=0` keeps the `/tmp/ttyFN0` link when a child exits.
+- `max-children=1` holds a new connection until the previous one is gone.
+  A Cold Restart (Alt+Shift+F5) rebuilds the machine, which connects again
+  before the old connection closes. RESET (Alt+F5) keeps the connection.
+- `-x` dumps every byte to stderr in hex, `>` and `<` for the direction.
+
+socat can listen in on a real link the same way: `socat -x
+PTY,link=/tmp/ttyFN0,raw,echo=0 /dev/ttyACM0,raw,echo=0`, with fujinet-pc
+on `/tmp/ttyFN0`, logs what passes between it and pmd85pico.
+
 ## Building
 
     cmake -B build -G Ninja
