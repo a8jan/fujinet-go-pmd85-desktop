@@ -2,7 +2,7 @@
  * End to end with the real FujiNet: a session with the in-process runtime
  * (the dev build in tools/fujinet/work/out), a fresh runtime tree provisioned
  * from it, the PMD booting into FujiNet CONFIG from the loader module, and the
- * Becker port linked to FujiNet's DriveWire listener on 65505.
+ * Becker port linked to FujiNet's DriveWire listener (11532 by default).
  *
  * CONFIG then reads FujiNet's host and device slots over DriveWire, so a
  * screen with the host list on it means the whole chain works: session ->
@@ -90,7 +90,7 @@ int main(void)
     paths.fujinet_runtime_src = PMD85_DEV_FUJINET_OUT;
 
     /* A port nothing else uses, so this is OUR FujiNet answering (a developer
-     * machine may well have a standalone fujinet-pc on 65505). */
+     * machine may well have a standalone fujinet-pc on 11532). */
     {
         static char env[32];
         int port = 0;
@@ -100,7 +100,7 @@ int main(void)
         snprintf(env, sizeof env, "PMD85_BECKER_PORT=%d", port);
         putenv(env);
     }
-    /* and the web UI on one of its own: the default 64003 may be a running
+    /* and the web UI on one of its own: the default 11533 may be a running
      * app's, and this test asks it to restart */
     {
         static char env[48];

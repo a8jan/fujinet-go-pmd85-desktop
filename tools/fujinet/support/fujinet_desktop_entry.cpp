@@ -713,7 +713,7 @@ FUJINET_ENTRY bool fujinet_desktop_start_runtime(
     const std::string sd(sdPath);
     const char* webui_env = getenv("FUJINET_WEBUI_BIND");
     const std::string webui_bind(webui_env && *webui_env ? webui_env
-                                                         : "127.0.0.1:64003");
+                                                         : "127.0.0.1:11533");
     g_setup_complete = false;
     g_setup_failed = false;
 

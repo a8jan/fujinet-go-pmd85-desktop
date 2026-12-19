@@ -1128,7 +1128,7 @@ const char *pmd85session_fujinet_warning(const pmd85session *s)
 
 const char *pmd85session_becker_endpoint(const pmd85session *s)
 {
-    return s->becker_endpoint[0] ? s->becker_endpoint : "127.0.0.1:65505";
+    return s->becker_endpoint[0] ? s->becker_endpoint : "127.0.0.1:11532";
 }
 
 /****************************************************************************/

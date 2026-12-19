@@ -7,8 +7,9 @@
 # The PMD 85 talks to FujiNet exactly as a CoCo does -- DriveWire through a
 # Becker port -- so this is the firmware's COCO PC target, the same build as
 # fujinet-go-coco-desktop's (from which this script comes). What differs is
-# only the runtime configuration it writes: the DriveWire port (65505, so the
-# two apps can run side by side) and the device name.
+# only the runtime configuration it writes: the DriveWire port (11532, the
+# pair booked for the PMD in the family's port table, so the apps can run side
+# by side) and the device name.
 #
 # Sibling of the Android app's tools/fujinet/build-fujinet.sh, drastically
 # simpler because this is a native build: no NDK, no cross-compiled mbedTLS,
@@ -24,7 +25,7 @@
 #   * pc_rtos worker threads are named after their FreeRTOS task for
 #     debuggable core dumps (optional patch).
 #
-# fnconfig.ini is forced to [BOIP] enabled=1 host=127.0.0.1 port=65505 and
+# fnconfig.ini is forced to [BOIP] enabled=1 host=127.0.0.1 port=11532 and
 # [General] devicename=PMD 85. Note what the first means for THIS target: the
 # COCO build's DRIVEWIRE bus reads the Becker endpoint from those keys and
 # LISTENS on it (_listening defaults true), and the in-process PMD connects out
@@ -71,7 +72,7 @@ FUJINET_SRC="${FUJINET_SRC:-${ROOT_DIR}/third_party/fujinet-firmware}"
 PC_TARGET="COCO"
 # The DriveWire listener and the name FujiNet CONFIG shows. Keep the port in
 # step with PMD85SESSION_BECKER_PORT (core/include/pmd85session.h).
-BOIP_PORT="${BOIP_PORT:-65505}"
+BOIP_PORT="${BOIP_PORT:-11532}"
 DEVICE_NAME="${DEVICE_NAME:-PMD 85}"
 
 # The shared library's name follows the host platform (the same script

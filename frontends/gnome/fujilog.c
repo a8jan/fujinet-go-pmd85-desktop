@@ -1,5 +1,5 @@
 /*
- * The FujiNet web UI (127.0.0.1:64003 for this app), opened in the system
+ * The FujiNet web UI (127.0.0.1:11533 for this app), opened in the system
  * browser, and a console log window streaming the runtime's captured output.
  *
  * The web UI is not embedded (as in the Atari 800 app): its Google Drive and

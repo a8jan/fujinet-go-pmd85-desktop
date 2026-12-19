@@ -13,7 +13,7 @@ desktop app. A member of the FujiNet Go desktop family.
 | **Machines** | PMD 85-1, 85-2, 85-2A, 85-3, Mato, Didaktik Alfa and Alfa 2, Consul 2717. The 256 KB RAM expansion; the 85-3's 85-2 compatibility mode. |
 | **ROMs** | None needed: the monitors, BASIC-G and the stock modules come with the emulator and are built in (`COMPLIANCE.md`). |
 | **Peripherals** | MIF 85 music interface (SAA1099), PMD 32 disk drive (four drives), Mouse 602, 4004/482 joysticks from gamepads, a tape deck with a tape browser. |
-| **FujiNet** | The firmware's `COCO` (DriveWire) PC target, in-process as `libfujinet`, over a Becker port (I/O 3Eh/3Fh): DriveWire on TCP **65505**, web UI on **64003** (loopback). |
+| **FujiNet** | The firmware's `COCO` (DriveWire) PC target, in-process as `libfujinet`, over a Becker port (I/O 3Eh/3Fh): DriveWire on TCP **11532**, web UI on **11533** (loopback). |
 | **Frontends** | GNOME (GTK4/libadwaita) and macOS (AppKit): display, Preferences, tape browser, FujiNet log, debugger. |
 | **Packaging** | `.deb`, `.rpm` and `.tar.gz`, a Flatpak, and a macOS arm64 app. |
 
@@ -171,7 +171,13 @@ Or a BASIC listing typed into BASIC-G and run, with a screenshot:
 
 Preferences ▸ FujiNet ▸ Use an external FujiNet skips the built-in one and
 connects the Becker port to a FujiNet elsewhere, e.g. fujinet-pc built for
-the COCO target, at the address you enter (`host:port`, 65505 by default).
+the COCO target, at the address you enter (`host:port`, 11532 by default).
+
+11532 and 11533 (web UI) are the pair booked for the PMD 85 in the FujiNet
+Go family's port table, so the app runs beside its siblings and a standalone
+fujinet-pc. Version 0.3.0 and earlier used 65505 and 64003, the MSX app's: a
+fujinet-pc set up for one of those needs `[BOIP] port=11532`, or the old
+address in Preferences.
 
 ROM modules (`.rmm`, `.mrm`) mounted in CONFIG reach the MegaModule the way
 FujiNet now delivers cartridge ROMs: it pushes them over the same link
@@ -183,14 +189,14 @@ needs a firmware from 2026-12-10 on (511dfeebe).
 The Becker port is a TCP connection, so for debugging, `socat` can put a
 serial port in its path: the emulator connects to socat, and socat passes
 the bytes to a tty. Use an external FujiNet in Preferences, at
-`127.0.0.1:65505`, so the built-in one does not hold the port.
+`127.0.0.1:11532`, so the built-in one does not hold the port.
 
 - **fujinet-pc on a pseudo-terminal**, to test its serial path (what it uses
   for a real port such as pmd85pico's `ttyACM0`) instead of Bus over IP:
 
       socat -d -d -x \
         PTY,link=/tmp/ttyFN0,raw,echo=0,unlink-close=0 \
-        TCP-LISTEN:65505,bind=127.0.0.1,reuseaddr,fork,max-children=1
+        TCP-LISTEN:11532,bind=127.0.0.1,reuseaddr,fork,max-children=1
 
   and in fujinet-pc's `fnconfig.ini`:
 

@@ -140,7 +140,7 @@ static bool set_nonblocking(sock_t s)
 /* ---- construction ---------------------------------------------------------- */
 
 PmdBecker::PmdBecker(const char *h, int p)
-    : host(h && *h ? h : "127.0.0.1"), port(p > 0 ? p : 65505),
+    : host(h && *h ? h : "127.0.0.1"), port(p > 0 ? p : 11532),
       state(ST_DOWN), fd((long long)SOCK_INVALID), retryAtMs(0),
       rxPos(0), emptyPolls(0), awaitingReply(false),
       waitBudgetUs(WAIT_BUDGET_US), megaModule(nullptr), pushCancelled(false),

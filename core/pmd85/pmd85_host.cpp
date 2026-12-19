@@ -368,7 +368,7 @@ void pmd85host_config_defaults(pmd85host_config *c)
     memset(c, 0, sizeof *c);
     c->model = PMD85_MODEL_2A;
     c->rom_module = PMD85_ROMMOD_NONE;
-    c->becker_port = 65505;
+    c->becker_port = 11532;
     snprintf(c->becker_host, sizeof c->becker_host, "127.0.0.1");
     c->signal = PMD85_SIGNAL_BW;
     c->video_monitor = PMD85_MONITOR_BW;

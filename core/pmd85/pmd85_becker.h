@@ -20,7 +20,7 @@
  * reply on its way that would put every later one a byte out of step.
  *
  * The PMD connects *out* to FujiNet, which runs the DriveWire server on the
- * loopback port (65505 for this app). Like XRoar's patched becker.c in the
+ * loopback port (11532 for this app). Like XRoar's patched becker.c in the
  * CoCo app, the connection is lazy: a FujiNet that is not up yet (or is
  * restarted) is retried in the background, and the machine simply sees no data
  * until it is.

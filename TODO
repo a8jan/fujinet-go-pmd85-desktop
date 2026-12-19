@@ -25,7 +25,8 @@ Done (2026-11-16, first pass)
   conflict warning, PMD85_BECKER_PORT override (rewrites the runtime tree's
   [BOIP] port to match).
 - FujiNet runtime: tools/fujinet/build-fujinet-desktop.sh (COCO target,
-  [BOIP] port=65505, devicename=PMD 85, web UI 127.0.0.1:64003).
+  [BOIP] port=65505, devicename=PMD 85, web UI 127.0.0.1:64003;
+  11532/11533 since 2026-12-19).
 - Tests: input_map, hostport, boot_smoke (all 8 models), becker (fake
   DriveWire server incl. a 2-page ROM download), session (real time),
   drivewire_smoke (the real FujiNet, end to end).
@@ -337,6 +338,10 @@ Next
   Open: test on macOS (U.S. International, Czech; Option characters in
   Natural); a text drop on the window as paste; KDE and Windows frontends
   (the Windows scan code table is there).
+- (2026-12-19) Ports: DriveWire 11532, web UI 11533, the pair Thomas booked
+  for the PMD in the family's port table (was 65505/64003, the MSX app's).
+  The runtime tree's [BOIP] port is rewritten at start, so existing installs
+  follow; a typed external address is kept as it is.
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic

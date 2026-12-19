@@ -25,13 +25,16 @@
 extern "C" {
 #endif
 
-/* FujiNet's DriveWire listener for this app. 65504 is the CoCo app's; a
- * different port lets the two run side by side. PMD85_BECKER_PORT in the
- * environment overrides it (and the session then rewrites the runtime
- * tree's [BOIP] port to match). */
-#define PMD85SESSION_BECKER_PORT 65505
+/* FujiNet's DriveWire listener and web admin for this app: the pair booked
+ * for it in the FujiNet Go family's port table (see the README), so the
+ * sibling apps and a standalone fujinet-pc can run beside it (0.3.0 and
+ * earlier used 65505/64003, the MSX app's pair). PMD85_BECKER_PORT in the
+ * environment overrides the listener (and the session then rewrites the
+ * runtime tree's [BOIP] port to match). Keep FUJINET_WEBUI_BIND's default in
+ * tools/fujinet/support/fujinet_desktop_entry.cpp in step. */
+#define PMD85SESSION_BECKER_PORT 11532
 /* FujiNet's web admin, bound to 127.0.0.1. */
-#define PMD85SESSION_WEBUI_PORT  64003
+#define PMD85SESSION_WEBUI_PORT  11533
 
 #define PMD85SESSION_FB_MAX_WIDTH  384  /* Consul 2717 extended mode */
 #define PMD85SESSION_FB_MAX_HEIGHT 256
@@ -348,7 +351,7 @@ int  pmd85session_mif85_level(pmd85session *s);
 
 /* ---- FujiNet -------------------------------------------------------------- */
 
-/* "host:port" or "host" or "port" -> host + port (default 127.0.0.1:65505).
+/* "host:port" or "host" or "port" -> host + port (default 127.0.0.1:11532).
  * 0 on success. */
 int  pmd85session_parse_hostport(const char *text, char *host, int hostsz,
                                  int *port);

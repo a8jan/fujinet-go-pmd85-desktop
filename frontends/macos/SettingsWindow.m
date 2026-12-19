@@ -332,7 +332,7 @@ static NSView *blank(void)
 {
     pmd85session *s = _session;
     _addr = [NSTextField textFieldWithString:str(pmd85session_get_str(s, "fujinet_external_addr", ""))];
-    _addr.placeholderString = @"127.0.0.1:65505";
+    _addr.placeholderString = @"127.0.0.1:11532";
     [_addr.widthAnchor constraintEqualToConstant:220].active = YES;
     _addr.enabled = pmd85session_get_int(s, "fujinet_external", 0) != 0;
     _addr.delegate = self;
