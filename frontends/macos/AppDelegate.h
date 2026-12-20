@@ -19,6 +19,9 @@
 /* A short message over the picture. */
 - (void)toast:(NSString *)message;
 
+/* Machine > RESET (the Controllers window's Shift + RST too). */
+- (void)resetMachine:(id)sender;
+
 /* The display options from the settings (aspect, scaling). */
 - (void)applyDisplaySettings;
 /* Stop and start the session with the settings (FujiNet, sound...). */

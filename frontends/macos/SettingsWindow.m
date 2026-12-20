@@ -246,7 +246,8 @@ static NSView *blank(void)
                                @"Fn+F11). Esc and Control are STOP, Tab is C-D, ` is WRK, "
                                @"Page Up/Down are RCL/CLR. The app's keys are Command ones: "
                                @"Cmd+R RESET, Cmd+Shift+R cold restart, Cmd+Shift+C colors, "
-                               @"Cmd+T the tape, Cmd+P play/stop, Option+F12 or Cmd+D the debugger."] ],
+                               @"Cmd+T the tape, Cmd+P play/stop, Option+F9 or Cmd+J the "
+                               @"Controllers window, Option+F12 or Cmd+D the debugger."] ],
     ];
 }
 
@@ -293,7 +294,8 @@ static NSView *blank(void)
         @[ blank(), [self note:@"The interface on the GPIO ports (the machine restarts). Each "
                                @"gamepad drives a joystick: the D-pad steers, A, B, the shoulders "
                                @"and the triggers fire. Joystick 1 is GPIO port A (not while the "
-                               @"PMD 32 is connected), joystick 2 port B."] ],
+                               @"PMD 32 is connected), joystick 2 port B. The Controllers window "
+                               @"(Option+F9 or Cmd+J) binds keys and other buttons to them."] ],
         @[ [NSTextField labelWithString:@"Pads:"], _pads ],
         @[ blank(), [self check:@"Left stick steers" key:"analog_stick" def:1 kind:KIND_PLAIN] ],
         @[ blank(), [self note:@"The analog stick works as the joystick too, besides the D-pad."] ],

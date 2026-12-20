@@ -134,10 +134,10 @@ Next
   extraCommands) in Preferences; a new blank disk; drag and drop.
 - Import to SD Card takes ROM modules only (.rmm .mrm): FujiNet serves a
   PMD nothing else.
-- Gamepads, later: remappable buttons (a pad button -> a PMD key, as the
-  Atari app's Input page), keys as a joystick (upstream's JT_KEYS), the
-  drawn Controllers window. The flatpak manifest needs --device=all (or
-  input) for /dev/input, as tools/dev-gnome.sh run now has.
+- Gamepads, later: a pad button -> a PMD key (the Atari app's Input page).
+  (Keys as a joystick and the drawn Controllers window: done, 2026-12-20.)
+  The flatpak manifest needs --device=all (or input) for /dev/input, as
+  tools/dev-gnome.sh run now has.
 - Keyboard options apply by cold restart; make exchZY/numpad live.
 - (done) F12 is K11 on every platform; the debugger is on Alt+F12 (GNOME;
   KDE and Windows to follow), the macOS one will be Option+F12 in the main
@@ -335,13 +335,34 @@ Next
   - Behaviour change: in Positional mode "Swap Z and Y" means the US
     keyboard's Y is the PMD's Y (on, the default); a QWERTZ keyboard now
     wants it off (before, characters made it right either way).
-  Open: test on macOS (U.S. International, Czech; Option characters in
-  Natural); a text drop on the window as paste; KDE and Windows frontends
-  (the Windows scan code table is there).
+  Tested on macOS 14.6 (2026-12-19): fine.
+  Open: a text drop on the window as paste; KDE and Windows frontends (the
+  Windows scan code table is there).
 - (2026-12-19) Ports: DriveWire 11532, web UI 11533, the pair Thomas booked
   for the PMD in the family's port table (was 65505/64003, the MSX app's).
   The runtime tree's [BOIP] port is rewritten at start, so existing installs
   follow; a typed external address is kept as it is.
+- (2026-12-20) Controllers window (GNOME Alt+F9, Machine ▸ Controllers;
+  macOS Option+F9, View ▸ Controllers Cmd+J), after the Atari 800 app's:
+  - The art is the core's (pmd85controls.h, core/src/controls.c): a display
+    list in millimetres plus hit tests, so every frontend paints the same
+    picture; core/tools/controls_dump.c + tools/controls/render.py render
+    it to a PNG to check a change without a frontend.
+  - Two Irisa K20s (from photos): the mouse drags the stick, fires (the
+    front of the case too; the right button anywhere, each button holding
+    its own part); a gamepad picker under each.
+  - The PMD 85 keyboard (the 85-1 render's colours on every model): caps
+    from make-key-chars.py --keycaps; lit from the machine's own matrix
+    (SystemPIO::GetKeyState, snapshotted per frame by the host); Shift and
+    STOP latch for the next click; Shift + RST resets (the core decides).
+    The TESLA mark and the "PMD 85" badge are drawn shapes.
+  - Map mode: a host key and a pad button per joystick direction and fire
+    (core/src/bindings.c, setting "bindings", diffs from the defaults).
+    A bound key drives the joystick and never reaches the PMD, in both key
+    modes; unbound pad buttons keep their built-in roles.
+  - Tests: controls_test. macOS built on CI only; test it on the Mac.
+  Open: a real gamepad on GNOME and macOS (the pickers, Map with pad
+  buttons); KDE and Windows frontends (paint the same display list).
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic

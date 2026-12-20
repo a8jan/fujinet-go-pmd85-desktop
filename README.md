@@ -12,9 +12,9 @@ desktop app. A member of the FujiNet Go desktop family.
 | **Emulator** | [GPMD85Emulator](https://github.com/mborik/GPMD85Emulator) by Roman and Martin Borik: its machine sources pinned, staged and compiled unmodified (`cmake/StageGPMD85.cmake`), driven by a headless host of its own (`core/pmd85/`). |
 | **Machines** | PMD 85-1, 85-2, 85-2A, 85-3, Mato, Didaktik Alfa and Alfa 2, Consul 2717. The 256 KB RAM expansion; the 85-3's 85-2 compatibility mode. |
 | **ROMs** | None needed: the monitors, BASIC-G and the stock modules come with the emulator and are built in (`COMPLIANCE.md`). |
-| **Peripherals** | MIF 85 music interface (SAA1099), PMD 32 disk drive (four drives), Mouse 602, 4004/482 joysticks from gamepads, a tape deck with a tape browser. |
+| **Peripherals** | MIF 85 music interface (SAA1099), PMD 32 disk drive (four drives), Mouse 602, 4004/482 joysticks from gamepads, bound keys or the mouse, a tape deck with a tape browser. |
 | **FujiNet** | The firmware's `COCO` (DriveWire) PC target, in-process as `libfujinet`, over a Becker port (I/O 3Eh/3Fh): DriveWire on TCP **11532**, web UI on **11533** (loopback). |
-| **Frontends** | GNOME (GTK4/libadwaita) and macOS (AppKit): display, Preferences, tape browser, FujiNet log, debugger. |
+| **Frontends** | GNOME (GTK4/libadwaita) and macOS (AppKit): display, Preferences, tape browser, Controllers window, FujiNet log, debugger. |
 | **Packaging** | `.deb`, `.rpm` and `.tar.gz`, a Flatpak, and a macOS arm64 app. |
 
 ## Installing
@@ -52,8 +52,9 @@ From the [latest release](https://github.com/a8jan/fujinet-go-pmd85-desktop/rele
 - **PMD 32 disks**: Machine ▸ PMD 32 Disks, four drives, with write
   protection. The drive takes joystick port A.
 - **Gamepads** are picked up as they are plugged in and out, each driving a
-  4004/482 joystick (Preferences ▸ Input assigns them). The Mouse 602 follows
-  the host pointer over the screen.
+  4004/482 joystick (Preferences ▸ Input assigns them). The Controllers
+  window (below) binds keys and other pad buttons to the joysticks. The
+  Mouse 602 follows the host pointer over the screen.
 - **Video:** Colors is what the computer puts out (black and white, or the
   RGBM or ColorACE colour modification); Monitor is what it is shown on
   (black and white, green, or colour). Aspect and scaling are there too.
@@ -102,12 +103,34 @@ stops it.
 | Alt+T / Alt+P | Cmd+T / Cmd+P | Tape browser / play and stop |
 | Alt+V | Cmd+V | Paste |
 | Alt+F | Ctrl+Cmd+F | Fullscreen |
+| Alt+F9 | Option+F9, Cmd+J | Controllers window |
 | Alt+F12 | Option+F12, Cmd+D | Debugger |
 
 On a Mac, FujiNet CONFIG starts with K10, which is F11. If the Mac takes F11
 to show the desktop, turn that off in System Settings ▸ Keyboard ▸ Keyboard
-Shortcuts, or press Fn+F11. Plain F12 is the PMD's K11, so the debugger is on
-Option+F12.
+Shortcuts, or press Fn+F11. Plain F9 and F12 are the PMD's K8 and K11, so the
+Controllers window and the debugger are on Option+F9 and Option+F12.
+
+### Controllers (Alt+F9)
+
+Machine ▸ Controllers (View ▸ Controllers on a Mac) shows the two 4004/482
+joysticks, Irisa K20s, and, with the Keyboard check, the PMD 85's keyboard.
+They light up with what the machine sees from every source, so the window is
+also a tester for a new gamepad.
+
+- **The mouse:** drag a stick, click its fire button (the front of the case
+  counts too), or right-click anywhere on a K20 to fire while the left button
+  holds the stick. A click on a key holds it. Shift and STOP stay down for the
+  next key, and Shift, then RST, resets the machine.
+- **Gamepads:** under each K20, the pad that drives it: Automatic, or one
+  picked (the same choice as in Preferences).
+- **Map:** click a stick's direction or a fire button, then press a key or a
+  pad button to bind it. A bound key drives the joystick instead of typing
+  on the PMD. Esc goes back a step, Clear unbinds the picked one, Defaults
+  puts every binding back. Show bindings labels each joystick with its keys
+  and buttons. Alt (Option) and Super (Command) can't be bound: they are the
+  app's. A pad button left unbound keeps its usual job: the D-pad steers; A,
+  B, the shoulders and the triggers fire.
 
 ### Debugger (Alt+F12)
 

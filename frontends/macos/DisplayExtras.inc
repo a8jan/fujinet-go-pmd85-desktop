@@ -35,10 +35,16 @@
 
 - (void)keyDown:(NSEvent *)event
 {
-    /* Option+F12: the debugger (plain F12 is the PMD's K11) */
+    /* Option+F12: the debugger (plain F12 is the PMD's K11); Option+F9: the
+     * Controllers window (plain F9 is K8) */
     if (event.keyCode == 111 /* kVK_F12 */ && (event.modifierFlags & NSEventModifierFlagOption) &&
         !event.isARepeat) {
         [NSApp sendAction:@selector(toggleDebugger:) to:nil from:self];
+        return;
+    }
+    if (event.keyCode == 101 /* kVK_F9 */ && (event.modifierFlags & NSEventModifierFlagOption) &&
+        !event.isARepeat) {
+        [NSApp sendAction:@selector(toggleControllers:) to:nil from:self];
         return;
     }
     PmdForwardKey(_session, event, 1);

@@ -11,7 +11,8 @@
  *   Cmd+R RESET, Cmd+Shift+R cold restart, Cmd+Shift+C the next colors,
  *   Ctrl+Cmd+F full screen, Cmd+T the Tape window, Cmd+P tape play/stop,
  *   Cmd+[ / Cmd+] previous/next file, Cmd+O load tape, Cmd+S save tape,
- *   Cmd+L FujiNet's console log, Cmd+, Settings.
+ *   Cmd+L FujiNet's console log, Cmd+, Settings, Cmd+J (and Option+F9) the
+ *   Controllers window, Cmd+D (and Option+F12) the debugger.
  *
  * Structure from fujinet-go-coco-desktop's AppDelegate.m.
  *
@@ -24,6 +25,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #import "DebuggerWindow.h"
+#import "controllers/ControllersWindow.h"
 #import "DisplayView.h"
 #import "SettingsWindow.h"
 #import "TapeWindow.h"
@@ -123,6 +125,7 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
 
     PmdSettingsWindow *_settings;
     PmdTapeWindow *_tape;
+    PmdControllersWindow *_controllers;
 
     NSWindow *_logWindow;
     NSTextView *_logView;
@@ -816,6 +819,14 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     [_settings show];
 }
 
+/* Option+F9 in the main window (DisplayExtras.inc) and View > Controllers. */
+- (void)toggleControllers:(id)sender
+{
+    (void)sender;
+    if (!_controllers) _controllers = [[PmdControllersWindow alloc] initWithSession:_session app:self];
+    [_controllers toggle];
+}
+
 /* Option+F12 in the main window (DisplayExtras.inc) and View > Debugger. */
 - (void)toggleDebugger:(id)sender
 {
@@ -985,6 +996,9 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     /* Cmd+D, and Option+F12 in the main window (as Alt+F12 on the other
      * platforms): plain F12 is the PMD's K11 */
     [view addItem:[NSMenuItem separatorItem]];
+    /* Cmd+J, and Option+F9 in the main window (the family's F9, as Alt+F9
+     * on GNOME): plain F9 is the PMD's K8 */
+    [view addItem:[self item:@"Controllers" action:@selector(toggleControllers:) key:@"j"]];
     [view addItem:[self item:@"Debugger" action:@selector(toggleDebugger:) key:@"d"]];
 
     /* FujiNet */

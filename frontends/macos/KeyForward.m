@@ -115,8 +115,8 @@ void PmdForwardKey(pmd85session *session, NSEvent *event, int down)
     if (down && event.isARepeat)
         return;   /* the PMD repeats by itself */
     if (down && (event.modifierFlags & NSEventModifierFlagOption) &&
-        event.keyCode == 111 /* kVK_F12 */)
-        return;   /* Option+F12: the debugger's, as Alt+F12 elsewhere */
+        (event.keyCode == 111 /* kVK_F12 */ || event.keyCode == 101 /* kVK_F9 */))
+        return;   /* Option+F12 the debugger's, Option+F9 the Controllers window's */
     if (!PmdKeyFromEvent(event, &usage, &keysym, &unicode))
         return;
     pmd85session_key_event(session, down, usage, keysym, unicode);
