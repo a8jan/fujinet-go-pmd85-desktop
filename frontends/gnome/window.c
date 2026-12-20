@@ -30,6 +30,7 @@
 #include "prefs.h"
 #include "fujilog.h"
 #include "tape.h"
+#include "controllers/controllers_window.h"
 
 
 struct _Pmd85Window {
@@ -415,6 +416,9 @@ static gboolean hotkey(Pmd85Window *self, guint k, GdkModifierType state)
     case GDK_KEY_F12:
         pmd85_debugger_toggle(GTK_WINDOW(self), self->session);
         return TRUE;
+    case GDK_KEY_F9:   /* the family's F9; plain F9 is the PMD's K8 */
+        g_action_group_activate_action(g, "controllers", NULL);
+        return TRUE;
     case GDK_KEY_v:
         g_action_group_activate_action(g, "paste", NULL);
         return TRUE;
@@ -422,8 +426,8 @@ static gboolean hotkey(Pmd85Window *self, guint k, GdkModifierType state)
     return FALSE;
 }
 
-static gboolean window_key(Pmd85Window *self, guint keyval, guint keycode,
-                           GdkModifierType state, gboolean down)
+gboolean pmd85_window_key(Pmd85Window *self, guint keyval, guint keycode,
+                          GdkModifierType state, gboolean down)
 {
     const guint k = gdk_keyval_to_lower(keyval);
     const unsigned usage = keycode >= 8 ? pmd85session_hid_from_evdev(keycode - 8) : 0;
@@ -456,7 +460,7 @@ static gboolean on_key_pressed(GtkEventControllerKey *controller, guint keyval,
                                gpointer user_data)
 {
     (void)controller;
-    return window_key(PMD85_WINDOW(user_data), keyval, keycode, state, TRUE);
+    return pmd85_window_key(PMD85_WINDOW(user_data), keyval, keycode, state, TRUE);
 }
 
 static void on_key_released(GtkEventControllerKey *controller, guint keyval,
@@ -464,7 +468,7 @@ static void on_key_released(GtkEventControllerKey *controller, guint keyval,
                             gpointer user_data)
 {
     (void)controller;
-    window_key(PMD85_WINDOW(user_data), keyval, keycode, state, FALSE);
+    pmd85_window_key(PMD85_WINDOW(user_data), keyval, keycode, state, FALSE);
 }
 
 /* Focus leaving the window with keys held would leave the machine believing
@@ -942,6 +946,14 @@ static void action_tape_append(GSimpleAction *action, GVariant *param, gpointer 
     pmd85_window_tape_open(PMD85_WINDOW(user_data), NULL, TRUE);
 }
 
+static void action_controllers(GSimpleAction *action, GVariant *param, gpointer user_data)
+{
+    Pmd85Window *self = PMD85_WINDOW(user_data);
+    (void)action;
+    (void)param;
+    pmd85_controllers_toggle(self, self->session);
+}
+
 static void action_tape_browser(GSimpleAction *action, GVariant *param, gpointer user_data)
 {
     Pmd85Window *self = PMD85_WINDOW(user_data);
@@ -1232,6 +1244,7 @@ static GMenu *build_menu(GMenu *disks)
         g_object_unref(tape);
     }
     g_menu_append(machine, "Paste Text (Alt+V)", "win.paste");
+    g_menu_append(machine, "Controllers (Alt+F9)", "win.controllers");
     g_menu_append(machine, "RESET (Alt+F5)", "win.reset");
     g_menu_append(machine, "Cold Restart (Alt+Shift+F5)", "win.cold");
     g_menu_append_section(menu, "Machine", G_MENU_MODEL(machine));
@@ -1292,6 +1305,7 @@ static const GActionEntry win_actions[] = {
     {.name = "tape-prev", .activate = action_tape_prev},
     {.name = "tape-next", .activate = action_tape_next},
     {.name = "tape-browser", .activate = action_tape_browser},
+    {.name = "controllers", .activate = action_controllers},
     {.name = "fujinet-config", .activate = action_fujinet_config},
     {.name = "fujinet-log", .activate = action_fujinet_log},
     {.name = "preferences", .activate = action_preferences},

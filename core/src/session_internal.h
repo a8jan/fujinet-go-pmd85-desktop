@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "pmd85session.h"
+#include "pmd85controls.h"
 #include "joy_input.h"
 
 #define PMD85_PATH_MAX 1024
@@ -93,8 +94,17 @@ struct pmd85session {
         uint8_t phys;       /* the host key, 0 = a free slot */
         uint8_t usage;      /* the PMD key (GPMD85's map, Z/Y swap applied) */
         int8_t shift;       /* the PMD's Shift: 1 down, 0 up, -1 the host's */
+        uint8_t target;     /* a key bound to a joystick: its target + 1, else 0 */
     } slots[16];
     uint8_t key_out[256];   /* the usages this session holds down in the machine */
+    uint8_t ptr_key;        /* the Controllers window's keyboard: the key the
+                               mouse holds (a usage), 0 none */
+    uint8_t ptr_latch[2];   /* ... and the Shift / STOP it latched, 0 none */
+    uint8_t ptr_rst;        /* ... and its RST cap held */
+
+    /* ---- bindings (bindings.c) ---- */
+    pthread_mutex_t bind_mtx;
+    pmd85_binding bind[PMD85_TARGET_COUNT];
 
     /* ---- joysticks (joy_input.h) and gamepads (gamepad_sdl.c) ---- */
     pthread_mutex_t joy_mtx;
@@ -125,6 +135,13 @@ void session_set_error(pmd85session *s, const char *fmt, ...);
 
 /* keyboard.c: a session's keyboard state back to nothing held (a start). */
 void keyboard_reset(pmd85session *s);
+/* bindings.c: the table from the settings (the session's creation). */
+void bindings_init(pmd85session *s);
+/* controls.c: the Controllers window's keycap `index` on a model -- the host
+ * key that presses it (0 none), its kind (PMD_CAP_*), where the matrix
+ * shows it held (col 16: the Shift/STOP/Ctrl byte); 0 for no such cap. */
+int controls_keycap(int model, int index, unsigned *usage, int *kind, int *col, int *mask);
+enum { CONTROLS_CAP_NORMAL = 0, CONTROLS_CAP_LATCH, CONTROLS_CAP_SPACE, CONTROLS_CAP_RESET };
 /* pmd_chars.c: the PMD key and Shift that type ASCII character ch on a model
  * (PMD85SESSION_MODEL_*), before the Z/Y swap; a letter the model has in one
  * case only types that one. 0 if the model has no key for it. */

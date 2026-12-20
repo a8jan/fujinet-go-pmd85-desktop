@@ -17,6 +17,10 @@ G_DECLARE_FINAL_TYPE(Pmd85Window, pmd85_window, PMD85, WINDOW,
 
 GtkWidget *pmd85_window_new(AdwApplication *app, pmd85session *session);
 void pmd85_window_toast(Pmd85Window *self, const char *message);
+/* A key event for the machine (and the Alt shortcuts), as the main window
+ * takes it; other windows pass theirs here. TRUE when it was taken. */
+gboolean pmd85_window_key(Pmd85Window *self, guint keyval, guint keycode,
+                          GdkModifierType state, gboolean down);
 /* Stop and start the session with the current settings (FujiNet options). */
 void pmd85_window_restart_session(Pmd85Window *self);
 /* Re-read the display settings (aspect, smoothing) from the session. */

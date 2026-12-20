@@ -667,7 +667,8 @@ static AdwPreferencesPage *input_page(PrefsState *st)
     adw_preferences_group_set_description(st->pads,
         "Each drives a 4004/482 joystick: the D-pad steers, A, B, the shoulders "
         "and the triggers fire. Joystick 1 is GPIO port A (not while the PMD 32 "
-        "is connected), joystick 2 port B.");
+        "is connected), joystick 2 port B. The Controllers window (Alt+F9) binds "
+        "keys and other buttons to them.");
     adw_preferences_group_add(st->pads, switch_row("Joystick 4004/482",
         "The interface on the GPIO ports (the machine restarts)",
         pmd85session_get_int(s, "joystick", 1), "joystick",

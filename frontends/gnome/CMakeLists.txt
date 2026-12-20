@@ -21,6 +21,7 @@ add_executable(fujinet-go-pmd85-gnome
   prefs.c
   fujilog.c
   tape.c
+  controllers/controllers_window.c
   debugger/dbg_window.c
 )
 target_link_libraries(fujinet-go-pmd85-gnome PRIVATE pmd85session PkgConfig::ADW)

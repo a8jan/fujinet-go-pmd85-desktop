@@ -12,11 +12,14 @@
  * mapping for (a plain HID joystick) is opened as a raw joystick.
  *
  * What a pad drives:
- *   - directions: the D-pad, and (setting "analog_stick", on) the left
- *     stick as an eight-way switch with hysteresis; a raw joystick's hat 0
- *     and axes 0/1;
- *   - fire: South, East, the shoulders and the triggers; a raw joystick's
- *     buttons 0-3.
+ *   - a button bound in the Controllers window (pmd85controls.h): its
+ *     target on the pad's joystick;
+ *   - else the built-in roles -- directions: the D-pad, and (setting
+ *     "analog_stick", on) the left stick as an eight-way switch with
+ *     hysteresis; a raw joystick's hat 0 and axes 0/1; fire: South, East,
+ *     the shoulders and the triggers; a raw joystick's buttons 0-3.
+ * Map mode takes the next button pressed instead (capture), and plays
+ * nothing for it.
  * Its buttons and its stick are separate sources (joy_input.h), so letting
  * go of one never cancels the other, the frontend's or another pad's hold.
  *
@@ -59,7 +62,8 @@ typedef struct {
     int port;                 /* the joystick it drove on the last poll, or -1 */
     unsigned stick_dir;       /* the left stick's state (hysteresis) */
     unsigned sent_stick;      /* what its stick source holds */
-    unsigned fire_mask;       /* buttons holding fire, one bit each */
+    int8_t btn_act[PMD85_PAD_BTN_RAW_LAST + 1]; /* what each held button
+                                 holds (pmd85_action), -1 nothing */
     int trigger_down[2];
     char guidstr[PMD85_PAD_GUID_MAX];
     char name[PMD85_PAD_NAME_MAX];
@@ -76,6 +80,9 @@ typedef struct {
     int quiet_scan;           /* a restarted session's first scan re-finds pads
                                  without announcing them */
     pmd85_pad_table table;    /* the remembered assignments; guarded by lock */
+    int capture_armed;        /* Map mode waits for a button */
+    int capture_have;         /* ... and got one */
+    int capture_button;
 } gamepad_state;
 
 /* ---- slots ------------------------------------------------------------------ */
@@ -98,7 +105,7 @@ static void slot_release(gamepad_state *g, pad_slot *slot)
 {
     slot->sent_stick = 0;
     slot->stick_dir = 0;
-    slot->fire_mask = 0;
+    memset(slot->btn_act, -1, sizeof slot->btn_act);
     slot->trigger_down[0] = slot->trigger_down[1] = 0;
     joy_input_clear_pad(g->session, slot->owner);
 }
@@ -152,6 +159,7 @@ static void open_pad(gamepad_state *g, SDL_JoystickID id)
             int k, port;
             for (k = 0; k < g->npads - 1; k++) used |= 1u << g->pads[k].owner;
             memset(slot, 0, sizeof *slot);
+            memset(slot->btn_act, -1, sizeof slot->btn_act);
             for (k = 0; k < MAX_PADS && (used & (1u << k)); k++) {}
             slot->owner = k;
             slot->id = id;
@@ -212,26 +220,44 @@ static void slot_sync_port(gamepad_state *g, pad_slot *slot, int port)
     slot->port = port;
 }
 
-/* ---- buttons: fire ------------------------------------------------------------ */
+/* ---- buttons -------------------------------------------------------------------- */
 
-/* Which bit of fire_mask a button is, -1 when it does not fire. Gamepad
- * buttons are 0..SDL_GAMEPAD_BUTTON_COUNT-1, the triggers 30/31, a raw
- * joystick's buttons 0..3 the same as SOUTH..NORTH. */
+/* SDL's button numbers -> pmd85_pad_button: a mapped gamepad's buttons are
+ * SDL_GAMEPAD_BUTTON_* (SOUTH..DPAD_RIGHT are 0..14, the same as ours), its
+ * triggers 30/31 here; a plain joystick's button n is RAW_BASE + n. */
 #define FIRE_TRIGGER_L 30
 #define FIRE_TRIGGER_R 31
 
-static int fire_bit(const pad_slot *slot, int button)
+static int pad_button_id(const pad_slot *slot, int b)
 {
     if (!slot->handle)
-        return (button >= 0 && button < 4) ? button : -1;
-    switch (button) {
-    case SDL_GAMEPAD_BUTTON_SOUTH:
-    case SDL_GAMEPAD_BUTTON_EAST:
-    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
-    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
-    case FIRE_TRIGGER_L:
-    case FIRE_TRIGGER_R:
-        return button;
+        return (b >= 0 && b <= PMD85_PAD_BTN_RAW_LAST - PMD85_PAD_BTN_RAW_BASE)
+                   ? PMD85_PAD_BTN_RAW_BASE + b : PMD85_PAD_BTN_NONE;
+    if (b == FIRE_TRIGGER_L) return PMD85_PAD_BTN_LEFT_TRIGGER;
+    if (b == FIRE_TRIGGER_R) return PMD85_PAD_BTN_RIGHT_TRIGGER;
+    if (b >= 0 && b <= PMD85_PAD_BTN_DPAD_RIGHT) return b;
+    /* the rest (misc, paddles, touchpad): plain numbers */
+    if (b >= 0 && b <= PMD85_PAD_BTN_RAW_LAST - PMD85_PAD_BTN_RAW_BASE)
+        return PMD85_PAD_BTN_RAW_BASE + b;
+    return PMD85_PAD_BTN_NONE;
+}
+
+/* A button's built-in role when nothing is bound to it: fire, or nothing
+ * (the D-pad steers through poll_one). */
+static int default_act(int id)
+{
+    switch (id) {
+    case PMD85_PAD_BTN_SOUTH:
+    case PMD85_PAD_BTN_EAST:
+    case PMD85_PAD_BTN_LEFT_SHOULDER:
+    case PMD85_PAD_BTN_RIGHT_SHOULDER:
+    case PMD85_PAD_BTN_LEFT_TRIGGER:
+    case PMD85_PAD_BTN_RIGHT_TRIGGER:
+    case PMD85_PAD_BTN_RAW_BASE + 0:
+    case PMD85_PAD_BTN_RAW_BASE + 1:
+    case PMD85_PAD_BTN_RAW_BASE + 2:
+    case PMD85_PAD_BTN_RAW_BASE + 3:
+        return PMD85_ACT_FIRE;
     default:
         return -1;
     }
@@ -239,26 +265,39 @@ static int fire_bit(const pad_slot *slot, int button)
 
 static void button(gamepad_state *g, SDL_JoystickID which, int b, int down)
 {
-    int idx, port = -1, owner = 0, bit;
-    unsigned before = 0, after = 0;
+    int idx, port = -1, owner = 0, changed = 0;
+    unsigned bits = 0;
     pthread_mutex_lock(&g->lock);
     idx = slot_for_id(g, which);
     if (idx >= 0) {
         pad_slot *slot = &g->pads[idx];
+        const int id = pad_button_id(slot, b);
         port = effective_port_locked(g, idx);
         slot_sync_port(g, slot, port);
-        bit = fire_bit(slot, b);
-        if (port >= 0 && bit >= 0) {
+        if (id != PMD85_PAD_BTN_NONE && down && g->capture_armed) {
+            /* Map mode: the button is the answer, not a move */
+            g->capture_armed = 0;
+            g->capture_have = 1;
+            g->capture_button = id;
+            port = -1;
+        } else if (id != PMD85_PAD_BTN_NONE && port >= 0) {
+            int act = -1;
+            if (down) {
+                const int t = pmd85session_target_for_button(g->session, port, id);
+                act = t >= 0 ? PMD85_TARGET_ACT(t) : default_act(id);
+            }
+            if (slot->btn_act[id] != act) {
+                slot->btn_act[id] = (int8_t)act;
+                changed = 1;
+            }
+            for (int i = 0; i <= PMD85_PAD_BTN_RAW_LAST; i++)
+                if (slot->btn_act[i] >= 0) bits |= pmd85_action_bit(slot->btn_act[i]);
             owner = slot->owner;
-            before = slot->fire_mask;
-            if (down) slot->fire_mask |= 1u << bit;
-            else slot->fire_mask &= ~(1u << bit);
-            after = slot->fire_mask;
         }
     }
     pthread_mutex_unlock(&g->lock);
-    if (port >= 0 && (before != 0) != (after != 0))
-        joy_input_set(g->session, PMD85_SRC_PAD(owner), port, after ? PMD85SESSION_JOY_FIRE : 0);
+    if (port >= 0 && changed)
+        joy_input_set(g->session, PMD85_SRC_PAD(owner), port, bits);
 }
 
 /* ---- directions --------------------------------------------------------------- */
@@ -293,10 +332,18 @@ static void poll_one(gamepad_state *g, pad_slot *slot, int port, int analog,
     if (port < 0) return;   /* more pads than joysticks: this one plays nothing */
 
     if (slot->handle) {
-        if (SDL_GetGamepadButton(slot->handle, SDL_GAMEPAD_BUTTON_DPAD_UP)) dir |= PMD85SESSION_JOY_UP;
-        if (SDL_GetGamepadButton(slot->handle, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) dir |= PMD85SESSION_JOY_DOWN;
-        if (SDL_GetGamepadButton(slot->handle, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) dir |= PMD85SESSION_JOY_LEFT;
-        if (SDL_GetGamepadButton(slot->handle, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) dir |= PMD85SESSION_JOY_RIGHT;
+        /* the D-pad steers, but a D-pad button bound to something is that
+         * (through button()) and not a direction */
+        static const struct { int button; unsigned dir; } dpad[4] = {
+            { SDL_GAMEPAD_BUTTON_DPAD_UP, PMD85SESSION_JOY_UP },
+            { SDL_GAMEPAD_BUTTON_DPAD_DOWN, PMD85SESSION_JOY_DOWN },
+            { SDL_GAMEPAD_BUTTON_DPAD_LEFT, PMD85SESSION_JOY_LEFT },
+            { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PMD85SESSION_JOY_RIGHT },
+        };
+        for (int i = 0; i < 4; i++)
+            if (SDL_GetGamepadButton(slot->handle, (SDL_GamepadButton)dpad[i].button) &&
+                pmd85session_target_for_button(g->session, port, dpad[i].button) < 0)
+                dir |= dpad[i].dir;
         x = axis_norm(SDL_GetGamepadAxis(slot->handle, SDL_GAMEPAD_AXIS_LEFTX));
         y = axis_norm(SDL_GetGamepadAxis(slot->handle, SDL_GAMEPAD_AXIS_LEFTY));
     } else {
@@ -580,4 +627,41 @@ unsigned pmd85session_gamepad_generation(pmd85session *s)
     r = g->generation;
     pthread_mutex_unlock(&g->lock);
     return r;
+}
+
+/* ---- Map mode's capture ------------------------------------------------------- */
+
+void pmd85session_gamepad_capture_begin(pmd85session *s)
+{
+    gamepad_state *g = s ? s->gamepad : NULL;
+    if (!g) return;
+    pthread_mutex_lock(&g->lock);
+    g->capture_armed = 1;
+    g->capture_have = 0;
+    pthread_mutex_unlock(&g->lock);
+}
+
+void pmd85session_gamepad_capture_cancel(pmd85session *s)
+{
+    gamepad_state *g = s ? s->gamepad : NULL;
+    if (!g) return;
+    pthread_mutex_lock(&g->lock);
+    g->capture_armed = 0;
+    g->capture_have = 0;
+    pthread_mutex_unlock(&g->lock);
+}
+
+int pmd85session_gamepad_capture_poll(pmd85session *s, int *button)
+{
+    gamepad_state *g = s ? s->gamepad : NULL;
+    int have = 0;
+    if (!g) return 0;
+    pthread_mutex_lock(&g->lock);
+    if (g->capture_have) {
+        have = 1;
+        if (button) *button = g->capture_button;
+        g->capture_have = 0;
+    }
+    pthread_mutex_unlock(&g->lock);
+    return have;
 }

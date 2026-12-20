@@ -450,10 +450,12 @@ pmd85session *pmd85session_new(const pmd85session_paths *paths)
     pthread_mutex_init(&s->input_mtx, NULL);
     pthread_mutex_init(&s->joy_mtx, NULL);
     pthread_mutex_init(&s->pad_event_mtx, NULL);
+    pthread_mutex_init(&s->bind_mtx, NULL);
     pmd85_cond_init_monotonic(&s->start_cv);
 
     settings_init(s);
     migrate_settings(s);
+    bindings_init(s);
 
     /* Publish the persisted selection at once, so the frontends' menus show
      * what the user has selected even before (or without) a start. */
@@ -531,6 +533,7 @@ void pmd85session_free(pmd85session *s)
     pthread_mutex_destroy(&s->input_mtx);
     pthread_mutex_destroy(&s->joy_mtx);
     pthread_mutex_destroy(&s->pad_event_mtx);
+    pthread_mutex_destroy(&s->bind_mtx);
     pthread_cond_destroy(&s->start_cv);
     free(s->frame);
     free(s);
@@ -1032,6 +1035,26 @@ unsigned session_joysticks(pmd85session *s)
 unsigned pmd85session_joysticks(pmd85session *s)
 {
     return s ? session_joysticks(s) : 0;
+}
+
+void pmd85session_controls_state(pmd85session *s, pmd85_controls_state *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof *out);
+    if (!s) return;
+    out->model = s->cur_model;
+    out->running = s->running;
+    out->joysticks = session_joysticks(s);
+    out->joystick_interface = s->running ? s->opts.joystick
+                                         : pmd85session_get_int(s, "joystick", 1) != 0;
+    out->pmd32 = s->running ? s->opts.pmd32 : 0;
+    for (int p = 0; p < PMD85_JOYSTICKS; p++)
+        out->held[p] = pmd85session_joystick_held(s, p);
+    out->leds = pmd85session_leds(s);
+    for (int i = 0; i < pmd85_keycap_count(out->model) && i < PMD85_KEYCAPS_MAX; i++)
+        out->keys[i] = (uint8_t)pmd85session_keyboard_held(s, i);
+    for (int t = 0; t < PMD85_TARGET_COUNT; t++)
+        pmd85session_binding_label(s, t, out->bind[t], sizeof out->bind[t]);
 }
 
 void session_gamepad_event(pmd85session *s, const char *text)

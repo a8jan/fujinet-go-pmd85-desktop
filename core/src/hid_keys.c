@@ -8,14 +8,17 @@
  * NSEvent.keyCode, Windows: the scan code) and hand the session the usage.
  *
  * The tables are fujinet-go-spectrum-desktop's core/src/hid_keys.c (Thomas
- * Cherryhomes), unchanged; its keysym naming is left out. All three compile
- * everywhere, so a Linux test checks the macOS and Windows ones too.
+ * Cherryhomes), unchanged, and so are its names for the usages (a bound
+ * key in the Controllers window); its keysym naming is left out. All three
+ * tables compile everywhere, so a Linux test checks the macOS and Windows
+ * ones too.
  *
  * Copyright (C) 2026 Thomas Cherryhomes, FujiNet Go contributors
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include <stdint.h>
+#include <stdio.h>
 
 #include "pmd85session.h"
 
@@ -154,3 +157,96 @@ uint32_t pmd85session_hid_from_macos_keycode(unsigned keycode)
     return macos_vk[keycode];
 }
 
+
+/* ---- names ---------------------------------------------------------------------
+ * The Spectrum app's (jzIntv's event-table vocabulary where it has one, spelt
+ * for a person: "Keypad Enter"). Holes are NULL. */
+static const char *const hid_names[0xE8] = {
+    [0x04] = "A", [0x05] = "B", [0x06] = "C", [0x07] = "D",
+    [0x08] = "E", [0x09] = "F", [0x0A] = "G", [0x0B] = "H",
+    [0x0C] = "I", [0x0D] = "J", [0x0E] = "K", [0x0F] = "L",
+    [0x10] = "M", [0x11] = "N", [0x12] = "O", [0x13] = "P",
+    [0x14] = "Q", [0x15] = "R", [0x16] = "S", [0x17] = "T",
+    [0x18] = "U", [0x19] = "V", [0x1A] = "W", [0x1B] = "X",
+    [0x1C] = "Y", [0x1D] = "Z",
+    [0x1E] = "1", [0x1F] = "2", [0x20] = "3", [0x21] = "4",
+    [0x22] = "5", [0x23] = "6", [0x24] = "7", [0x25] = "8",
+    [0x26] = "9", [0x27] = "0",
+    [0x28] = "Return",    [0x29] = "Escape",   [0x2A] = "Backspace",
+    [0x2B] = "Tab",       [0x2C] = "Space",    [0x2D] = "-",
+    [0x2E] = "=",         [0x2F] = "[",        [0x30] = "]",
+    [0x31] = "\\",        [0x32] = "Non-US #", [0x33] = ";",
+    [0x34] = "'",         [0x35] = "`",        [0x36] = ",",
+    [0x37] = ".",         [0x38] = "/",        [0x39] = "Caps Lock",
+    [0x3A] = "F1",  [0x3B] = "F2",  [0x3C] = "F3",  [0x3D] = "F4",
+    [0x3E] = "F5",  [0x3F] = "F6",  [0x40] = "F7",  [0x41] = "F8",
+    [0x42] = "F9",  [0x43] = "F10", [0x44] = "F11", [0x45] = "F12",
+    [0x46] = "Print Screen", [0x47] = "Scroll Lock", [0x48] = "Pause",
+    [0x49] = "Insert",       [0x4A] = "Home",        [0x4B] = "Page Up",
+    [0x4C] = "Delete",       [0x4D] = "End",         [0x4E] = "Page Down",
+    [0x4F] = "Right Arrow",  [0x50] = "Left Arrow",
+    [0x51] = "Down Arrow",   [0x52] = "Up Arrow",
+    [0x53] = "Num Lock",
+    [0x54] = "Keypad /", [0x55] = "Keypad *", [0x56] = "Keypad -",
+    [0x57] = "Keypad +", [0x58] = "Keypad Enter",
+    [0x59] = "Keypad 1", [0x5A] = "Keypad 2", [0x5B] = "Keypad 3",
+    [0x5C] = "Keypad 4", [0x5D] = "Keypad 5", [0x5E] = "Keypad 6",
+    [0x5F] = "Keypad 7", [0x60] = "Keypad 8", [0x61] = "Keypad 9",
+    [0x62] = "Keypad 0", [0x63] = "Keypad .",
+    [0x64] = "Non-US \\", [0x65] = "Application", [0x66] = "Power",
+    [0x67] = "Keypad =",
+    [0x68] = "F13", [0x69] = "F14", [0x6A] = "F15", [0x6B] = "F16",
+    [0x6C] = "F17", [0x6D] = "F18", [0x6E] = "F19", [0x6F] = "F20",
+    [0x70] = "F21", [0x71] = "F22", [0x72] = "F23", [0x73] = "F24",
+    [0x74] = "Execute", [0x75] = "Help",  [0x76] = "Menu",
+    [0x77] = "Select",  [0x78] = "Stop",  [0x79] = "Again",
+    [0x7A] = "Undo",    [0x7B] = "Cut",   [0x7C] = "Copy",
+    [0x7D] = "Paste",   [0x7E] = "Find",  [0x7F] = "Mute",
+    [0x80] = "Volume Up", [0x81] = "Volume Down",
+    [0x85] = "Keypad ,", [0x86] = "Keypad = (AS/400)",
+    [0x87] = "International 1", [0x88] = "International 2",
+    [0x89] = "International 3", [0x8A] = "International 4",
+    [0x8B] = "International 5", [0x8C] = "International 6",
+    [0x8D] = "International 7", [0x8E] = "International 8",
+    [0x8F] = "International 9",
+    [0x90] = "Lang 1", [0x91] = "Lang 2", [0x92] = "Lang 3",
+    [0x93] = "Lang 4", [0x94] = "Lang 5", [0x95] = "Lang 6",
+    [0x96] = "Lang 7", [0x97] = "Lang 8", [0x98] = "Lang 9",
+    [0x99] = "Alt Erase", [0x9A] = "SysReq", [0x9B] = "Cancel",
+    [0x9C] = "Clear",     [0x9D] = "Prior",  [0x9E] = "Return",
+    [0x9F] = "Separator", [0xA0] = "Out",    [0xA1] = "Oper",
+    [0xA2] = "Clear/Again", [0xA3] = "CrSel", [0xA4] = "ExSel",
+    [0xB0] = "Keypad 00",  [0xB1] = "Keypad 000",
+    [0xB2] = "Thousands Separator", [0xB3] = "Decimal Separator",
+    [0xB4] = "Currency Unit", [0xB5] = "Currency Sub-unit",
+    [0xB6] = "Keypad (", [0xB7] = "Keypad )",
+    [0xB8] = "Keypad {", [0xB9] = "Keypad }",
+    [0xBA] = "Keypad Tab", [0xBB] = "Keypad Backspace",
+    [0xBC] = "Keypad A", [0xBD] = "Keypad B", [0xBE] = "Keypad C",
+    [0xBF] = "Keypad D", [0xC0] = "Keypad E", [0xC1] = "Keypad F",
+    [0xC2] = "Keypad XOR", [0xC3] = "Keypad ^", [0xC4] = "Keypad %",
+    [0xC5] = "Keypad <",   [0xC6] = "Keypad >", [0xC7] = "Keypad &",
+    [0xC8] = "Keypad &&",  [0xC9] = "Keypad |", [0xCA] = "Keypad ||",
+    [0xCB] = "Keypad :",   [0xCC] = "Keypad #", [0xCD] = "Keypad Space",
+    [0xCE] = "Keypad @",   [0xCF] = "Keypad !",
+    [0xD0] = "Keypad Mem Store",  [0xD1] = "Keypad Mem Recall",
+    [0xD2] = "Keypad Mem Clear",  [0xD3] = "Keypad Mem Add",
+    [0xD4] = "Keypad Mem Subtract", [0xD5] = "Keypad Mem Multiply",
+    [0xD6] = "Keypad Mem Divide", [0xD7] = "Keypad +/-",
+    [0xD8] = "Keypad Clear",      [0xD9] = "Keypad Clear Entry",
+    [0xDA] = "Keypad Binary", [0xDB] = "Keypad Octal",
+    [0xDC] = "Keypad Decimal", [0xDD] = "Keypad Hexadecimal",
+    [0xE0] = "Left Ctrl",  [0xE1] = "Left Shift",
+    [0xE2] = "Left Alt",   [0xE3] = "Left GUI",
+    [0xE4] = "Right Ctrl", [0xE5] = "Right Shift",
+    [0xE6] = "Right Alt",  [0xE7] = "Right GUI",
+};
+
+int pmd85session_key_name(uint32_t usage, char *dst, int dstsz)
+{
+    const char *name = usage < 0xE8 ? hid_names[usage] : NULL;
+    if (!dst || dstsz <= 0) return 0;
+    if (!usage) return snprintf(dst, (size_t)dstsz, "%s", "");
+    if (name) return snprintf(dst, (size_t)dstsz, "%s", name);
+    return snprintf(dst, (size_t)dstsz, "Key 0x%02X", (unsigned)usage);
+}

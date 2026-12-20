@@ -89,6 +89,8 @@ add_library(pmd85session STATIC
   src/keyboard.c
   src/hid_keys.c
   src/pmd_chars.c
+  src/controls.c
+  src/bindings.c
   src/audio_sdl.c
   src/gamepad_sdl.c
   src/joy_input.c
@@ -145,12 +147,23 @@ if(UNIX AND NOT APPLE)
   install(TARGETS pmd85-headless RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
+# controls-dump: the Controllers window's display list as JSON, for
+# tools/controls/render.py (a look at the art without a window). Not installed.
+add_executable(controls-dump tools/controls_dump.c)
+target_link_libraries(controls-dump pmd85session)
+target_compile_options(controls-dump PRIVATE -Wall -Wextra)
+
 # ---- tests ---------------------------------------------------------------------
 # Boot-dependent tests skip (77) rather than fail when they cannot boot.
 
 add_executable(input_map_test tests/input_map_test.c)
 target_link_libraries(input_map_test pmd85session)
 add_test(NAME input_map COMMAND input_map_test)
+
+add_executable(controls_test tests/controls_test.c)
+target_link_libraries(controls_test pmd85session)
+target_include_directories(controls_test PRIVATE src)
+add_test(NAME controls COMMAND controls_test)
 
 add_executable(keyboard_test tests/keyboard_test.c)
 target_link_libraries(keyboard_test pmd85session)

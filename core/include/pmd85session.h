@@ -39,7 +39,11 @@ extern "C" {
 #define PMD85SESSION_FB_MAX_WIDTH  384  /* Consul 2717 extended mode */
 #define PMD85SESSION_FB_MAX_HEIGHT 256
 
+#ifndef PMD85SESSION_TYPEDEF
+#define PMD85SESSION_TYPEDEF
 typedef struct pmd85session pmd85session;
+#endif
+#include "pmd85controls.h"   /* the Controllers window: targets, bindings, art */
 typedef struct pmd85debug pmd85debug;
 
 /* ---- machine options ----------------------------------------------------- */

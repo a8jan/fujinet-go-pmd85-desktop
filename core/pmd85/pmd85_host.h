@@ -315,6 +315,10 @@ int pmd85host_tape_blocks(pmd85host_tape_block *out, int max, unsigned *serial);
 
 /* --- state for the frontends (any thread, relaxed) ------------------------- */
 int  pmd85host_led_state(void);    /* SystemPIO LED bits: 1 yellow 2 red 4 blue */
+/* The machine's keyboard matrix as of its last frame (SystemPIO's
+ * KeyColumns and its Shift/STOP/Ctrl byte, what GPMD85's own virtual
+ * keyboard reads); all zero with no machine. Any thread. */
+void pmd85host_key_matrix(uint8_t cols[16], uint8_t *shift_stop_ctrl);
 int  pmd85host_mega_page(void);    /* current MegaModule page, -1 when absent */
 int  pmd85host_mega_size(void);    /* bytes of the image in it (file or FujiNet), 0 none */
 

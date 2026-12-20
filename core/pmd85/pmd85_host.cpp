@@ -320,6 +320,24 @@ void pmd85host_set_joystick(int port, unsigned bits)
 }
 
 int pmd85host_led_state(void) { return g_led.load(std::memory_order_relaxed); }
+
+static std::mutex g_matrix_mtx;
+static uint8_t g_matrix[17];   /* KeyColumns[16], then ShiftStopCtrl */
+
+static void matrix_store(const uint8_t *cols, uint8_t ssc)
+{
+    std::lock_guard<std::mutex> lk(g_matrix_mtx);
+    if (cols) memcpy(g_matrix, cols, 16);
+    else memset(g_matrix, 0, 16);
+    g_matrix[16] = ssc;
+}
+
+void pmd85host_key_matrix(uint8_t cols[16], uint8_t *shift_stop_ctrl)
+{
+    std::lock_guard<std::mutex> lk(g_matrix_mtx);
+    if (cols) memcpy(cols, g_matrix, 16);
+    if (shift_stop_ctrl) *shift_stop_ctrl = g_matrix[16];
+}
 static std::atomic<int> g_mega_size{0};
 int pmd85host_mega_page(void) { return g_mega_page.load(std::memory_order_relaxed); }
 int pmd85host_mega_size(void) { return g_mega_size.load(std::memory_order_relaxed); }
@@ -1121,6 +1139,11 @@ void PmdMachine::RunFrame()
 {
     /* ---- BaseTimerCallback: keyboard, Consul 384 mode ---- */
     systemPIO->ScanKeyboard(keyBuffer);
+    {   /* what the Controllers window lights */
+        BYTE *ssc = nullptr;
+        BYTE *cols = systemPIO->GetKeyState(ssc);
+        matrix_store(cols, ssc ? *ssc : 0);
+    }
     {
         BYTE flag = systemPIO->width384;
         if ((flag & 1) && (bool)(flag & 0xFE) != width384) {
@@ -1711,6 +1734,7 @@ static void publish_state(PmdMachine *m)
 {
     if (!m) {
         g_led.store(0);
+        matrix_store(nullptr, 0);
         g_mega_page.store(-1);
         g_mega_size.store(0);
         g_link_up.store(0);
