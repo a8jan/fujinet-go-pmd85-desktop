@@ -33,12 +33,35 @@
 #include <thread>
 #include <vector>
 
+/* Winsock first on Windows: GPMD85Emulator's globals.h (through the
+ * headers below) makes BYTE, WORD and DWORD macros, which the Windows
+ * headers' typedefs would then clash with. The socket calls go through the
+ * net_* helpers, which take the byte and option pointers both APIs want. */
+#if defined(_WIN32)
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#undef LoadImage
+#undef MAX_PATH   /* globals.h defines it again, to the same 260 */
+#define close closesocket
+#define poll WSAPoll
+#define SHUT_RDWR SD_BOTH
+static void net_init() { WSADATA w; WSAStartup(MAKEWORD(2, 2), &w); }
+#else
 #include <arpa/inet.h>
 #include <poll.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
+static void net_init() {}
+#endif
+
+static long net_recv(int fd, void *b, size_t n) { return (long)recv(fd, (char *)b, (int)n, 0); }
+static long net_send(int fd, const void *b, size_t n) { return (long)send(fd, (const char *)b, (int)n, 0); }
+static void net_setopt(int fd, int level, int opt, int on)
+{
+    setsockopt(fd, level, opt, (const char *)&on, sizeof on);
+}
 
 #include "pmd85_becker.h"
 #include "pmd85_mega.h"
@@ -50,8 +73,7 @@ static int listen_on(int *port)
 {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
-    int on = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+    net_setopt(fd, SOL_SOCKET, SO_REUSEADDR, 1);
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -70,7 +92,7 @@ static bool read_n(int fd, uint8_t *buf, size_t n)
 {
     size_t got = 0;
     while (got < n) {
-        ssize_t r = recv(fd, buf + got, n - got, 0);
+        long r = net_recv(fd, buf + got, n - got);
         if (r <= 0) return false;
         got += (size_t)r;
     }
@@ -94,7 +116,7 @@ static bool cpu_wait_data(PmdBecker &b, int frames)
 static void send_all(int fd, const uint8_t *b, size_t n)
 {
     while (n > 0) {
-        ssize_t w = send(fd, b, n, 0);
+        long w = net_send(fd, b, n);
         if (w <= 0) return;
         b += w;
         n -= (size_t)w;
@@ -128,7 +150,9 @@ static uint8_t mega_peek(PmdMegaModule &m, int page, unsigned addr)
 /* Readable on fd within ms. */
 static bool readable(int fd, int ms)
 {
-    pollfd p{ fd, POLLIN, 0 };
+    pollfd p{};
+    p.fd = fd;
+    p.events = POLLIN;
     return poll(&p, 1, ms) > 0;
 }
 
@@ -157,6 +181,7 @@ static bool wait_link(PmdBecker &b, int frames)
 
 int main()
 {
+    net_init();
     int port = 0;
     int lfd = listen_on(&port);
     if (lfd < 0) {
@@ -182,7 +207,7 @@ int main()
             uint8_t got[3];
             if (read_n(cfd, got, 3) && memcmp(got, req, 3) == 0) {
                 const uint8_t reply[] = { 0xAA, 0x55 };
-                send(cfd, reply, sizeof reply, 0);
+                net_send(cfd, reply, sizeof reply);
             }
         });
         for (uint8_t v : req) becker.WriteToDevice(PMD85_BECKER_DATA, v, 0);
@@ -246,8 +271,7 @@ int main()
             };
             /* FujiNet writes each frame whole; the split halves below must
              * not sit in Nagle's buffer waiting for a delayed ACK */
-            int on = 1;
-            setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+            net_setopt(cfd, IPPROTO_TCP, TCP_NODELAY, 1);
             set_size((uint32_t)SIZE);
 
             send_all(cfd, dw_before, sizeof dw_before);
@@ -449,7 +473,7 @@ int main()
         st();   /* flushes */
         uint8_t got[4];
         size_t ngot = 0;
-        while (ngot < sizeof got && readable(cfd, 50) && recv(cfd, got + ngot, 1, 0) == 1)
+        while (ngot < sizeof got && readable(cfd, 50) && net_recv(cfd, got + ngot, 1) == 1)
             ngot++;
         CHECK(ngot == 1 && got[0] == 0xD3, "the server got %zu byte(s), first %02X", ngot,
               ngot ? got[0] : 0);

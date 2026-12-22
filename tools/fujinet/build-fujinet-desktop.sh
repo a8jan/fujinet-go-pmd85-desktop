@@ -60,7 +60,9 @@ if command -v cygpath >/dev/null 2>&1; then
     fi
 fi
 SUPPORT_DIR="${SCRIPT_DIR}/support"
-WORK_ROOT="${SCRIPT_DIR}/work"
+# The work tree: tools/fujinet/work, or the caller's (a cross build keeps
+# its own, cmake/FujiNetRuntime.cmake's PMD85_FUJINET_WORK).
+WORK_ROOT="${FUJINET_WORK_ROOT:-${SCRIPT_DIR}/work}"
 CLONE_DIR="${WORK_ROOT}/fujinet-firmware"
 OUT_DIR="${WORK_ROOT}/out"
 STAGE_STAMP="${WORK_ROOT}/.staged-from"

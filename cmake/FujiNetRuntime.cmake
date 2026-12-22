@@ -8,15 +8,16 @@
 # by itself -- the
 # sources are provided like any other dependency (cmake/Dependencies.cmake)
 # and tools/fujinet/build-fujinet-desktop.sh stages, patches and builds them
-# into tools/fujinet/work/out, where both an uninstalled run and the install
-# rules pick it up.
+# into tools/fujinet/work/out (a cross build: <build>/fujinet-work/out, see
+# PMD85_FUJINET_WORK), where both an uninstalled run and the install rules
+# pick it up.
 #
 # The first build takes a few minutes; later ones are incremental. Configure
 # with -DWITH_FUJINET=OFF for a bare emulator build.
 
 option(WITH_FUJINET "Build and bundle the FujiNet runtime" ON)
 
-set(FUJINET_OUT "${CMAKE_SOURCE_DIR}/tools/fujinet/work/out")
+set(FUJINET_OUT "${PMD85_FUJINET_WORK}/out")
 if(APPLE)
   set(FUJINET_LIB_NAME "libfujinet.dylib")
 elseif(WIN32)
@@ -57,7 +58,7 @@ if(WITH_FUJINET)
   # macOS, or libfujinet.dylib is stamped with the build machine's SDK
   # version. Clang and CMake both take MACOSX_DEPLOYMENT_TARGET from the
   # environment. In the stamp too, so changing it rebuilds the runtime.
-  set(FUJINET_ENV "FUJINET_SRC=${FUJINET_DIR}")
+  set(FUJINET_ENV "FUJINET_SRC=${FUJINET_DIR}" "FUJINET_WORK_ROOT=${PMD85_FUJINET_WORK}")
   set(FUJINET_STAMP_TEXT "${FUJINET_DIR}\n${FUJINET_COMMIT}\n")
   if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
     list(APPEND FUJINET_ENV "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")

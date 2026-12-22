@@ -19,8 +19,11 @@ that enters the build, where it comes from, its licence, and how it gets in:
 | fujinet-firmware | https://github.com/FujiNetWIFI/fujinet-firmware (fork pin, see `cmake/Dependencies.cmake`) | GPL-3.0 | built as `libfujinet`, loaded at run time |
 | SDL3 | libsdl.org | zlib | linked (audio) |
 | The KDE frontend's shell (`frontends/kde/`: the main window, the GPU and software displays and their shaders, the frame feed, the settings dialog and the log window), derived from fujinet-go-coco-desktop; its key forwarding (`KeyForward.cpp`) from fujinet-go-spectrum-desktop | Thomas Cherryhomes | GPL-3.0-or-later | adapted source |
+| The Windows frontend (`frontends/windows/`: the Direct3D/GDI display, the main window's shell, the toast, the manifest), derived from fujinet-go-coco-desktop; its key-to-character code (`key_unicode` in `main.c`) from fujinet-go-spectrum-desktop; `.github/workflows/mingw-deps.sh` from fujinet-go-coco-desktop (after fujinet-firmware's) | Thomas Cherryhomes | GPL-3.0-or-later | adapted source |
 | GTK4, libadwaita (GNOME frontend) | GNOME | LGPL-2.1-or-later | linked |
 | Qt 6 (KDE frontend: Widgets, GUI private API for QRhi, ShaderTools at build time) | The Qt Company | LGPL-3.0-only | linked |
+| MinGW-w64 runtime and libstdc++ (Windows build) | mingw-w64 project, GCC | ZPL / public domain (mingw-w64), GPL-3.0 with the GCC Runtime Library Exception | linked statically |
+| zlib, expat, MbedTLS, OpenSSL (Windows FujiNet runtime), SDL3 | their projects, pinned in `.github/workflows/mingw-deps.sh` | zlib, MIT, Apache-2.0, Apache-2.0, zlib | linked statically |
 
 ## Firmware images
 

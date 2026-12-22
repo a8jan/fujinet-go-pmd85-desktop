@@ -381,6 +381,27 @@ Next
     on Arch, as packages (Ubuntu 26.04) and as a flatpak.
   Open: the debugger (stage 2, from the CoCo app's and the GNOME panels);
   a real gamepad; then the Windows frontend.
+- (2026-12-22) Windows frontend (frontends/windows, Win32 in C), cross-built
+  with MinGW-w64 on Linux and tested under Wine (windows.yml,
+  tools/dev-windows.sh); after the CoCo app's frontend:
+  - the menus and Alt hotkeys as GNOME's; F10 and a lone Alt stay the PMD's
+    (SC_KEYMENU refused but Alt+Space; Alt+F4 closes); AltGr is no hotkey;
+  - the Direct3D 11 display (GDI fallback) with sharp/nearest/smooth in the
+    pixel shader; the Mouse 602; a status bar with the LEDs and the PMD 32
+    light; toasts;
+  - Preferences (tabs, the five GNOME pages), the Tape window (list view),
+    the FujiNet log, the Controllers window (Direct2D + DirectWrite paint the
+    core's list: controllers/art_d2d.cpp);
+  - core: Winsock first in pmd85_becker.cpp (GPMD85's BYTE/WORD/DWORD
+    macros), pmd85-headless and the socket tests on Winsock, a cross build's
+    FujiNet in <build>/fujinet-work (it empties its output folder), GCC 13
+    -O3 miscompiling dwtrace.c (-fno-unswitch-loops for GCC < 14);
+  - PMD85_GRAB=<folder> saves every window as .bmp (from the screen: no use
+    under Wine on Wayland, which cannot read it back).
+  Open: test on real Windows (the look, keys and layouts, AltGr, the arrow
+  legends' font, sharp scaling, gamepads); under Wine FujiNet hangs in its
+  shutdown after the web UI's Restart (drivewire_smoke skips that step on
+  Windows: check it there); the debugger; an installer (NSIS, as CoCo's).
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic

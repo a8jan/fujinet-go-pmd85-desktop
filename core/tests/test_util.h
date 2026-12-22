@@ -15,6 +15,8 @@
 #include <sys/stat.h>
 
 #if defined(_WIN32)
+#include <winsock2.h>   /* before <windows.h>, which would bring the old winsock */
+#include <ws2tcpip.h>
 #include <direct.h>
 #include <io.h>
 #include <process.h>
@@ -66,24 +68,45 @@ static inline void test_rmtree(const char *path)
 #endif
 }
 
-#if !defined(_WIN32)
+/* Sockets for the network tests, the same on POSIX and Winsock: test_sock_t,
+ * TEST_SOCK_BAD, test_sock_close, and test_net_init (Winsock's start-up, a
+ * no-op elsewhere) before the first socket. */
+#if defined(_WIN32)
+typedef SOCKET test_sock_t;
+#define TEST_SOCK_BAD INVALID_SOCKET
+#define test_sock_close closesocket
+static inline void test_net_init(void)
+{
+    static int done;
+    WSADATA wsa;
+    if (!done && WSAStartup(MAKEWORD(2, 2), &wsa) == 0) done = 1;
+}
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+typedef int test_sock_t;
+#define TEST_SOCK_BAD (-1)
+#define test_sock_close close
+static inline void test_net_init(void) {}
+#endif
+
 /* 1 if something accepts connections on 127.0.0.1:port. */
 static inline int test_port_in_use(int port)
 {
     struct sockaddr_in a;
-    int fd = socket(AF_INET, SOCK_STREAM, 0), ok;
-    if (fd < 0) return 0;
+    test_sock_t fd;
+    int ok;
+    test_net_init();
+    fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd == TEST_SOCK_BAD) return 0;
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
     a.sin_port = htons((uint16_t)port);
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     ok = connect(fd, (struct sockaddr *)&a, sizeof a) == 0;
-    close(fd);
+    test_sock_close(fd);
     return ok;
 }
-#endif
 
 #endif /* PMD85_TEST_UTIL_H */

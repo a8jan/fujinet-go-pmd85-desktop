@@ -20,11 +20,34 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
-#include <unistd.h>
 #include <sys/stat.h>
+#if defined(_WIN32)
+/* The Windows build (MinGW-w64): Winsock for the free-port probe, the temp
+ * folder from GetTempPath, the runtime beside the exe as the app has it. */
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <direct.h>
+#include <windows.h>
+#define getcwd _getcwd
+#define sock_close closesocket
+/* not in Microsoft's C runtime */
+static char *strndup(const char *s, size_t n)
+{
+    size_t len = strnlen(s, n);
+    char *d = malloc(len + 1);
+    if (d) {
+        memcpy(d, s, len);
+        d[len] = 0;
+    }
+    return d;
+}
+#else
+#include <unistd.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
+#define sock_close close
+#endif
 #include <pthread.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -182,8 +205,13 @@ static void die(const char *fmt, const char *arg);
 static const char *abs_path(const char *p)
 {
     char cwd[1024], *r;
+#if defined(_WIN32)
+    if ((p[0] && p[1] == ':') || p[0] == '\\' || p[0] == '/')
+        return p;
+#else
     if (p[0] == '/')
         return p;
+#endif
     if (!getcwd(cwd, sizeof cwd) || !(r = malloc(strlen(cwd) + strlen(p) + 2)))
         return p;
     sprintf(r, "%s/%s", cwd, p);
@@ -303,16 +331,23 @@ static int bundle_runtime(char *lib, size_t libsz, char *src, size_t srcsz)
 static int free_port(int from, int to)
 {
     for (int p = from; p < to; p++) {
+#if defined(_WIN32)
+        SOCKET fd = socket(AF_INET, SOCK_STREAM, 0);
+        int ok;
+        if (fd == INVALID_SOCKET)
+            return 0;
+#else
         int fd = socket(AF_INET, SOCK_STREAM, 0), ok;
-        struct sockaddr_in a;
         if (fd < 0)
             return 0;
+#endif
+        struct sockaddr_in a;
         memset(&a, 0, sizeof a);
         a.sin_family = AF_INET;
         a.sin_port = htons((uint16_t)p);
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         ok = bind(fd, (struct sockaddr *)&a, sizeof a) == 0;
-        close(fd);
+        sock_close(fd);
         if (ok)
             return p;
     }
@@ -402,7 +437,7 @@ int main(int argc, char **argv)
     int nset = 0;
     pthread_t wav_tid;
     static char outbuf[64 * 1024];
-    char dir[] = "/tmp/pmd85-headless-XXXXXX", cfg[64], data[64], lib[1200], src[1200];
+    char dir[1100] = "/tmp/pmd85-headless-XXXXXX", cfg[1200], data[1200], lib[1200], src[1200];
     const char *symbols = NULL, *fn_addr = NULL, *fn_log = NULL, *prof_out = NULL;
     long frames = 500, pc = -1, sp = -1;
     int signal = PMD85SESSION_SIGNAL_BW, monitor = PMD85SESSION_MONITOR_BW;
@@ -561,6 +596,16 @@ int main(int argc, char **argv)
         pc = loads[0].at;
     qsort(evs, (size_t)nev, sizeof *evs, ev_cmp);
 
+#if defined(_WIN32)
+    {   /* %TEMP%\pmd85-headless-XXXXXX; and Winsock up for the port probe */
+        WSADATA wsa;
+        char tmp[MAX_PATH];
+        DWORD n = GetTempPathA(sizeof tmp, tmp);
+        WSAStartup(MAKEWORD(2, 2), &wsa);
+        if (n > 0 && n < sizeof tmp)
+            snprintf(dir, sizeof dir, "%spmd85-headless-XXXXXX", tmp);
+    }
+#endif
     if (!mkdtemp(dir))
         die("mkdtemp: %s", strerror(errno));
     snprintf(cfg, sizeof cfg, "%s/config", dir);
@@ -574,7 +619,7 @@ int main(int argc, char **argv)
          * runtime a build made in the source tree, when there is one (a
          * developer's own FujiNet changes); else the session finds the
          * installed one, as the app does */
-        static const char *const names[] = { "libfujinet.so", "libfujinet.dylib" };
+        static const char *const names[] = { "libfujinet.so", "libfujinet.dylib", "fujinet.dll" };
         paths.fujinet_lib = NULL;
         if (bundle_runtime(lib, sizeof lib, src, sizeof src)) {
             paths.fujinet_lib = lib;

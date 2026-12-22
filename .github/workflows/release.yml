@@ -12,6 +12,8 @@ name: Release
 #   macos.yml      the macOS app, arm64 (Apple Silicon), zipped. Signed ad
 #                  hoc only, not notarized: macOS asks before its first
 #                  launch (right-click > Open).
+#   windows.yml    the Windows app (x86-64) as a portable folder, zipped.
+#                  Not signed: SmartScreen asks before its first launch.
 #
 # Run by hand (workflow_dispatch) it is a dry run: everything is built and
 # tested and kept as the run's artifacts, and no release is made.
@@ -82,8 +84,12 @@ jobs:
     needs: check-version
     uses: ./.github/workflows/macos.yml
 
+  windows:
+    needs: check-version
+    uses: ./.github/workflows/windows.yml
+
   release:
-    needs: [check-version, linux-packages, flatpak, macos]
+    needs: [check-version, linux-packages, flatpak, macos, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
@@ -106,9 +112,11 @@ jobs:
           done
           cp artifacts/macos-app-arm64/FujiNet-Go-PMD85-macos-arm64.zip \
              "release/fujinet-go-pmd85-${v}-macos-arm64.zip"
+          (cd artifacts && mv windows-portable FujiNet-Go-PMD85 \
+             && zip -qr "../release/fujinet-go-pmd85-${v}-windows-x64.zip" FujiNet-Go-PMD85)
           ls -l release
-          test "$(ls release | wc -l)" -eq 9 \
-            || { echo "::error::expected 9 files (deb, rpm, tar.gz and a flatpak each for GNOME and KDE, the macOS zip)"; exit 1; }
+          test "$(ls release | wc -l)" -eq 10 \
+            || { echo "::error::expected 10 files (deb, rpm, tar.gz and a flatpak each for GNOME and KDE, the macOS and Windows zips)"; exit 1; }
 
       - name: Create (or update) the draft release and upload the files
         env:

@@ -9,7 +9,7 @@ of the PMD 85-1: the case's dark grey as background, the mark white, and
 its centre disc (black in the artwork) in the blue of the K0-K11 function
 keys. The mark is recoloured by brightness (white -> MARK, black -> CENTRE).
 Everything else matches the siblings' make-icons.py: rounded square, every
-hicolor size, and the macOS .icns.
+hicolor size, the macOS .icns and the Windows .ico.
 
 Outputs are committed; re-run only when the art or colours change:
 
@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FOREGROUND = ROOT / "data/icons/src/fujinet-go-pmd85-foreground.png"
 OUTDIR = ROOT / "data/icons/hicolor"
 ICNS_OUT = ROOT / "data/icons/fujinet-go-pmd85.icns"
+ICO_OUT = ROOT / "frontends/windows/app.ico"
 
 BACKGROUND = (0x57, 0x56, 0x54, 0xFF)    # #575654, the case's dark grey
 MARK = (0xFF, 0xFF, 0xFF)                # white, as the family's mark
@@ -34,6 +35,7 @@ CORNER_RADIUS = 0.22                     # fraction of the edge
 FOREGROUND_ZOOM = 1.5                    # the Android launcher icons' mark size (siblings: 1.18)
 SIZES = (16, 24, 32, 48, 64, 128, 192, 256, 512)
 ICNS_SIZES = (32, 64, 128, 256, 512, 1024)  # every size macOS's icns TOC references
+ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 256)   # Explorer, the taskbar and title bars, at 100-200 %
 
 
 def render_master() -> Image.Image:
@@ -92,6 +94,14 @@ def main() -> int:
                 for size in ICNS_SIZES if size != master.width]
     master.save(ICNS_OUT, format="ICNS", append_images=variants)
     print(f"wrote {ICNS_OUT.relative_to(ROOT)}")
+
+    # The Windows app's icon (frontends/windows/resource.rc): Pillow writes
+    # each size from the image it is given, so it gets the 256 one,
+    # downsampled from the master like the rest.
+    ICO_OUT.parent.mkdir(parents=True, exist_ok=True)
+    master.resize((256, 256), Image.LANCZOS).save(
+        ICO_OUT, format="ICO", sizes=[(s, s) for s in ICO_SIZES])
+    print(f"wrote {ICO_OUT.relative_to(ROOT)}")
 
     return 0
 

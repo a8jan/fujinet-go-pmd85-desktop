@@ -23,6 +23,17 @@
  * IN THE SOFTWARE.
  */
 
+/* Winsock (and so <windows.h>) before anything of GPMD85Emulator's: its
+ * globals.h makes BYTE, WORD and DWORD macros, which would turn the Windows
+ * headers' own typedefs into conflicting ones. And <windows.h> maps
+ * LoadImage to LoadImageA, the MegaModule's method of that name included. */
+#if defined(_WIN32)
+#  include <winsock2.h>
+#  include <ws2tcpip.h>
+#  undef LoadImage
+#  undef MAX_PATH   /* globals.h defines it again, to the same 260 */
+#endif
+
 #include "pmd85_becker.h"
 
 #include <cerrno>
@@ -31,8 +42,6 @@
 #include <cstring>
 
 #if defined(_WIN32)
-#  include <winsock2.h>
-#  include <ws2tcpip.h>
 typedef SOCKET sock_t;
 #  define SOCK_INVALID INVALID_SOCKET
 #  define sock_close closesocket

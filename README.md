@@ -14,8 +14,8 @@ desktop app. A member of the FujiNet Go desktop family.
 | **ROMs** | None needed: the monitors, BASIC-G and the stock modules come with the emulator and are built in (`COMPLIANCE.md`). |
 | **Peripherals** | MIF 85 music interface (SAA1099), PMD 32 disk drive (four drives), Mouse 602, 4004/482 joysticks from gamepads, bound keys or the mouse, a tape deck with a tape browser. |
 | **FujiNet** | The firmware's `COCO` (DriveWire) PC target, in-process as `libfujinet`, over a Becker port (I/O 3Eh/3Fh): DriveWire on TCP **11532**, web UI on **11533** (loopback). |
-| **Frontends** | GNOME (GTK4/libadwaita), KDE (Qt6) and macOS (AppKit): display, Preferences, tape browser, Controllers window, FujiNet log; a debugger on GNOME and macOS. |
-| **Packaging** | `.deb`, `.rpm` and `.tar.gz` and a Flatpak for GNOME and for KDE, and a macOS arm64 app. |
+| **Frontends** | GNOME (GTK4/libadwaita), KDE (Qt6), macOS (AppKit) and Windows (Win32): display, Preferences, tape browser, Controllers window, FujiNet log; a debugger on GNOME and macOS. |
+| **Packaging** | `.deb`, `.rpm` and `.tar.gz` and a Flatpak for GNOME and for KDE, a macOS arm64 app, and a Windows x64 zip. |
 
 ## Installing
 
@@ -34,6 +34,12 @@ From the [latest release](https://github.com/a8jan/fujinet-go-pmd85-desktop/rele
   `fujinet-go-pmd85-<version>-macos-arm64.zip`. The app is not notarized, so
   macOS asks before its first launch: right-click it and choose Open, or run
   `xattr -dr com.apple.quarantine "FujiNet Go PMD 85.app"`.
+- **Windows** (10 or 11, x64): unzip
+  `fujinet-go-pmd85-<version>-windows-x64.zip` anywhere and run
+  `fujinet-go-pmd85-windows.exe`. The app is not signed, so SmartScreen asks
+  before its first launch (More info, then Run anyway). The settings are in
+  `%APPDATA%\fujinet-go-pmd85`, the ROMs and FujiNet's files in
+  `%LOCALAPPDATA%\fujinet-go-pmd85`.
 
 ## Using it
 
@@ -95,7 +101,7 @@ the PMD, each character on its PMD key, a line end as EOL with time for BASIC
 to store the line. A character the PMD has no key for is left out; any key
 stops it.
 
-| App key (GNOME, KDE) | macOS | |
+| App key (GNOME, KDE, Windows) | macOS | |
 |---|---|---|
 | Alt+F5 | Cmd+R | RESET |
 | Alt+Shift+F5 | Cmd+Shift+R | Cold restart |
@@ -104,7 +110,7 @@ stops it.
 | Alt+V | Cmd+V | Paste |
 | Alt+F | Ctrl+Cmd+F | Fullscreen |
 | Alt+F9 | Option+F9, Cmd+J | Controllers window |
-| Alt+F12 | Option+F12, Cmd+D | Debugger (not on KDE yet) |
+| Alt+F12 | Option+F12, Cmd+D | Debugger (not on KDE and Windows yet) |
 
 On a Mac, FujiNet CONFIG starts with K10, which is F11. If the Mac takes F11
 to show the desktop, turn that off in System Settings ▸ Keyboard ▸ Keyboard
@@ -279,6 +285,11 @@ a local GPMD85Emulator checkout instead.
   build, then `cpack` in the build folder. `.github/workflows/packages.yml`
   does it with SDL3 linked statically.
 - **macOS:** built on CI (`.github/workflows/macos.yml`).
+- **Windows:** cross-built on Linux with MinGW-w64 and tested under Wine,
+  on CI (`.github/workflows/windows.yml`) or with `tools/dev-windows.sh`:
+  `deps` once (the static libraries into `~/.local/mingw-pmd85`), then
+  `build`, `test` and `run` (Wine in a prefix of its own). Needs the
+  mingw-w64 packages and Wine.
 
 A release is cut by tagging `v<version>`, the version in `CMakeLists.txt`'s
 `project()`. `.github/workflows/release.yml` then builds and tests every

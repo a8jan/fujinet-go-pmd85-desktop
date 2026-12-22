@@ -56,7 +56,7 @@ def probe(headless, model, chars, klav, tmp):
         f.write(bytes(len(chars) + 16))   # not every machine clears its RAM
     end = 40 + FRAMES_PER_CHAR * len(chars) + 150
     text = chars.replace('\\', '\\\\')
-    r = subprocess.run([headless, '--no-fujinet', '--model', model,
+    r = subprocess.run(EMULATOR + [headless, '--no-fujinet', '--model', model,
                         '--set', 'exchange_zy=1',
                         '--load', path + '@1000', '--load', zeros + '@%04X' % BUF,
                         '--pc', '1000', '--sp', '1F00',
@@ -69,6 +69,12 @@ def probe(headless, model, chars, klav, tmp):
         if m:
             got += bytes.fromhex(m.group(2).replace(' ', ''))
     return got[:len(chars) + 1], r
+
+
+# A cross build's pmd85-headless runs through its emulator (Wine for the
+# Windows one), as ctest runs the other tests: CMake passes it here.
+EMULATOR = os.environ.get('PMD85_TEST_EMULATOR', '').split(';') \
+    if os.environ.get('PMD85_TEST_EMULATOR') else []
 
 
 def main():

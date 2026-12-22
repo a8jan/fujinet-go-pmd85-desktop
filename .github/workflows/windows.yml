@@ -1,0 +1,115 @@
+name: Windows
+
+# Cross-built with MinGW-w64 on Linux (an ubuntu:24.04 container on a
+# GitHub-hosted runner) and tested under Wine: the core, the FujiNet runtime
+# (fujinet.dll), the test suite and the Win32 frontend. There is no Windows
+# runner; the family's apps and fujinet-firmware's CI do the same.
+# tools/dev-windows.sh is this job on a desktop.
+#
+# .github/workflows/mingw-deps.sh builds the static dependencies (zlib,
+# expat, MbedTLS, OpenSSL, SDL3) with pinned checksums and writes the CMake
+# toolchain file, cached on the script's hash.
+#
+# The artifact is the portable folder: the app, pmd85-headless and the
+# FujiNet runtime beside them, every binary importing only system DLLs
+# (checked below: a MinGW or OpenSSL DLL would load under Wine and fail on a
+# clean Windows).
+#
+# After fujinet-go-coco-desktop's windows.yml and release.yml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:      # release.yml
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    env:
+      WINEPREFIX: /tmp/wine
+      WINEDEBUG: -all
+    steps:
+      - name: Install build tools, MinGW-w64 and Wine
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git curl ca-certificates build-essential make python3 python3-venv \
+            python3-jinja2 python3-yaml cmake ninja-build pkg-config mingw-w64 \
+            wine wine64 xz-utils bzip2 perl zip
+
+      - uses: actions/checkout@v4
+
+      - name: Mark the workspace safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache MinGW dependencies
+        id: mingw-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mingw
+          key: mingw-deps-${{ hashFiles('.github/workflows/mingw-deps.sh') }}
+
+      - name: Build MinGW dependencies
+        if: steps.mingw-cache.outputs.cache-hit != 'true'
+        run: .github/workflows/mingw-deps.sh "$RUNNER_TEMP/mingw"
+
+      # The runtime's own build takes its toolchain from FUJINET_CMAKE_ARGS
+      # (word-split, so no spaces inside a value). GCC rejects two things
+      # clang let through and the firmware builds with -Werror.
+      - name: Configure
+        run: |
+          P="$RUNNER_TEMP/mingw"
+          echo "MBEDTLS_ROOT_DIR=$P" >> "$GITHUB_ENV"
+          echo "CPATH=$P/include" >> "$GITHUB_ENV"
+          echo "FUJINET_CMAKE_ARGS=-DCMAKE_TOOLCHAIN_FILE=$P/toolchain.cmake -DCMAKE_PREFIX_PATH=$P -DCMAKE_CROSSCOMPILING_EMULATOR=wine -DCMAKE_C_FLAGS=-Wno-error=stringop-truncation -DCMAKE_CXX_FLAGS=-Wno-error=conversion-null" >> "$GITHUB_ENV"
+          cmake -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$P/toolchain.cmake" \
+            -DCMAKE_PREFIX_PATH="$P" \
+            -DCMAKE_CROSSCOMPILING_EMULATOR=wine
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        working-directory: build
+        run: ctest --output-on-failure
+
+      - name: Re-run failed tests verbosely
+        if: failure()
+        working-directory: build
+        run: ctest --rerun-failed --output-on-failure -V || true
+
+      - name: Stage the portable folder
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/stage"
+          mv "$RUNNER_TEMP/stage/bin" FujiNet-Go-PMD85
+          ls -la FujiNet-Go-PMD85
+
+      - name: The binaries import only system DLLs
+        run: |
+          fail=0
+          for f in FujiNet-Go-PMD85/fujinet-go-pmd85-windows.exe \
+                   FujiNet-Go-PMD85/pmd85-headless.exe FujiNet-Go-PMD85/fujinet.dll; do
+            test -f "$f" || { echo "::error::$f not built"; exit 1; }
+            echo "--- $f imports ---"
+            imports=$(x86_64-w64-mingw32-objdump -p "$f" | sed -n 's/^\s*DLL Name: //p' | sort -u)
+            echo "$imports"
+            bad=$(echo "$imports" | grep -ivE \
+              '^(api-ms-win-[a-z0-9el-]+|kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|comctl32|comdlg32|imm32|winmm|version|setupapi|dwmapi|ws2_32|iphlpapi|bcrypt|crypt32|secur32|netapi32|userenv|dbghelp|shlwapi|msvcrt|ucrtbase|rpcrt4|winspool|uxtheme|hid|cfgmgr32|powrprof|avrt|dxgi|d3d11|d2d1|dwrite)\.dll$' \
+              || true)
+            if [ -n "$bad" ]; then
+              echo "::error::$f imports DLLs a Windows install does not have:"
+              echo "$bad"
+              fail=1
+            fi
+          done
+          exit $fail
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: FujiNet-Go-PMD85
+          if-no-files-found: error

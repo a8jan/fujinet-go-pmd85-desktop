@@ -38,6 +38,17 @@ include(GNUInstallDirs)
 include(cmake/Dependencies.cmake)
 include(cmake/StageGPMD85.cmake)
 
+# Where the FujiNet runtime is built and collected (cmake/FujiNetRuntime.cmake),
+# which uninstalled runs and tests load from. A cross build (the Windows app
+# from Linux) gets a tree of its own in its build directory: the script empties
+# its output folder on every build, and the host build's libfujinet.so there
+# is what the dev runs use.
+if(CMAKE_CROSSCOMPILING)
+  set(PMD85_FUJINET_WORK "${CMAKE_BINARY_DIR}/fujinet-work")
+else()
+  set(PMD85_FUJINET_WORK "${CMAKE_SOURCE_DIR}/tools/fujinet/work")
+endif()
+
 enable_testing()
 add_subdirectory(core)
 

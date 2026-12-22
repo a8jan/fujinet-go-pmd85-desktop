@@ -111,11 +111,18 @@ target_include_directories(pmd85session
   PRIVATE src debugger "${CMAKE_CURRENT_BINARY_DIR}"
 )
 target_compile_options(pmd85session PRIVATE -Wall -Wextra -Wno-format-truncation)
+# GCC 13's rewritten loop unswitching miscompiles the DriveWire trace at -O3
+# (dwtrace_test: a TIME's reply split off from its request); GCC 14 and 15
+# get it right, and ASan/UBSan find nothing in the code. GCC 13 is Ubuntu
+# 24.04's, the MinGW-w64 cross compiler's included.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 14)
+  set_source_files_properties(debugger/dwtrace.c PROPERTIES COMPILE_OPTIONS -fno-unswitch-loops)
+endif()
 target_compile_definitions(pmd85session PRIVATE
   _GNU_SOURCE
   # The dev fallback for the FujiNet runtime, so a git checkout runs without
   # an install step; and the install locations, baked in.
-  PMD85_DEV_FUJINET_OUT="${CMAKE_SOURCE_DIR}/tools/fujinet/work/out"
+  PMD85_DEV_FUJINET_OUT="${PMD85_FUJINET_WORK}/out"
   PMD85_INSTALL_DATADIR="${CMAKE_INSTALL_FULL_DATADIR}/fujinet-go-pmd85"
   PMD85_INSTALL_LIBDIR="${CMAKE_INSTALL_FULL_LIBDIR}/fujinet-go-pmd85"
 )
@@ -137,7 +144,7 @@ add_executable(pmd85-headless tools/pmd85_headless.c)
 target_link_libraries(pmd85-headless pmd85session)
 target_compile_options(pmd85-headless PRIVATE -Wall -Wextra)
 target_compile_definitions(pmd85-headless PRIVATE _GNU_SOURCE
-  PMD85_DEV_FUJINET_OUT="${CMAKE_SOURCE_DIR}/tools/fujinet/work/out")
+  PMD85_DEV_FUJINET_OUT="${PMD85_FUJINET_WORK}/out")
 # Installed beside the app on Linux (the packages, the flatpak: there
 # `flatpak run --command=pmd85-headless online.fujinet.go.pmd85.gnome`); it
 # then uses the installed FujiNet runtime. On macOS it goes into the app
@@ -177,6 +184,10 @@ add_test(NAME paste_probe
   COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/paste_probe.py"
           $<TARGET_FILE:pmd85-headless> "${CMAKE_CURRENT_SOURCE_DIR}/src/pmd_chars_table.h")
 set_tests_properties(paste_probe PROPERTIES TIMEOUT 300)
+if(CMAKE_CROSSCOMPILING_EMULATOR)
+  set_tests_properties(paste_probe PROPERTIES
+    ENVIRONMENT "PMD85_TEST_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}")
+endif()
 
 add_executable(hostport_test tests/hostport_test.c)
 target_link_libraries(hostport_test pmd85session)
@@ -229,19 +240,23 @@ set_tests_properties(debug PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 add_executable(drivewire_smoke tests/drivewire_smoke.c)
 target_link_libraries(drivewire_smoke pmd85session)
 target_compile_definitions(drivewire_smoke PRIVATE
-  PMD85_DEV_FUJINET_OUT="${CMAKE_SOURCE_DIR}/tools/fujinet/work/out")
+  PMD85_DEV_FUJINET_OUT="${PMD85_FUJINET_WORK}/out")
 add_test(NAME drivewire_smoke COMMAND drivewire_smoke)
 set_tests_properties(drivewire_smoke PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 add_executable(rebuild_test tests/rebuild_test.c)
 target_link_libraries(rebuild_test pmd85session)
 target_include_directories(rebuild_test PRIVATE src)
 add_test(NAME rebuild COMMAND rebuild_test)
-add_executable(fujinet_restart_test tests/fujinet_restart_test.c)
-target_link_libraries(fujinet_restart_test pmd85session)
-target_compile_definitions(fujinet_restart_test PRIVATE
-  PMD85_DEV_FUJINET_OUT="${CMAKE_SOURCE_DIR}/tools/fujinet/work/out")
-add_test(NAME fujinet_restart COMMAND fujinet_restart_test)
-set_tests_properties(fujinet_restart PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+# POSIX only: it runs a tnfsd beside FujiNet (fork, waitpid); the restart
+# itself is drivewire_smoke's too, which runs everywhere.
+if(NOT WIN32)
+  add_executable(fujinet_restart_test tests/fujinet_restart_test.c)
+  target_link_libraries(fujinet_restart_test pmd85session)
+  target_compile_definitions(fujinet_restart_test PRIVATE
+    PMD85_DEV_FUJINET_OUT="${PMD85_FUJINET_WORK}/out")
+  add_test(NAME fujinet_restart COMMAND fujinet_restart_test)
+  set_tests_properties(fujinet_restart PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+endif()
 add_executable(joystick_test tests/joystick_test.c)
 target_link_libraries(joystick_test pmd85session)
 target_include_directories(joystick_test PRIVATE src)
