@@ -363,6 +363,24 @@ Next
   - Tests: controls_test. macOS built on CI only; test it on the Mac.
   Open: a real gamepad on GNOME and macOS (the pickers, Map with pad
   buttons); KDE and Windows frontends (paint the same display list).
+  macOS tested on 14.6 (2026-12-22): fine; Option or Command alone in Map
+  mode now says why in the hint line.
+- (2026-12-22) KDE frontend (frontends/kde, Qt6 Widgets, no KDE Frameworks),
+  ported from the CoCo app's (shell, QRhi display, settings, log) and the
+  Spectrum app's key forwarding, behaving as the GNOME app:
+  - the menus and the Alt hotkeys (shown as text in the menus; one key
+    handler, MainWindow::key, for every window); no Alt menu navigation
+    (main.cpp's style), so a lone Alt never takes the keys from the PMD;
+  - the display: sharp bilinear in shaders/display.frag (sharp, nearest,
+    smooth; TV 4:3, square, integer), the software fallback, the Mouse 602;
+  - Preferences (the five GNOME pages), the Tape window, the FujiNet log,
+    the Controllers window (controllers/ArtPainter paints the core's list);
+  - kde_test (offscreen): the art, mouse fire and stick, a keycap, a host
+    key, Alt+T and Alt+F9; PMD85_KDE_GRAB=<dir> saves each window as PNG.
+  - tools/dev-kde.sh builds and runs it in the KDE 6.11 SDK; CI builds it
+    on Arch, as packages (Ubuntu 26.04) and as a flatpak.
+  Open: the debugger (stage 2, from the CoCo app's and the GNOME panels);
+  a real gamepad; then the Windows frontend.
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic

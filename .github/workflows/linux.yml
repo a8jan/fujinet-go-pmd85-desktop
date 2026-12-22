@@ -1,12 +1,13 @@
 name: Linux
 
-# Builds the core, the FujiNet runtime, the GNOME frontend and runs the test
-# suite.
+# Builds the core, the FujiNet runtime, the GNOME and KDE frontends and runs
+# the test suite (the KDE windows on Qt's offscreen platform).
 #
 # An Arch container, not ubuntu-latest: the GNOME frontend needs GTK >= 4.16
-# (GdkMemoryTextureBuilder) and libadwaita >= 1.5, and ubuntu-24.04 ships GTK
-# 4.14. A frontend whose toolkit is too old is skipped by CMake, so on the old
-# image this job would go green having built no frontend.
+# (GdkMemoryTextureBuilder) and libadwaita >= 1.5, and the KDE one Qt >= 6.7
+# (QRhiWidget); ubuntu-24.04 ships GTK 4.14 and Qt 6.4. A frontend whose
+# toolkit is too old is skipped by CMake, so on the old image this job would
+# go green having built no frontend.
 #
 # Tests that need what CI does not have skip (ctest's 77): pmd32 (a CP/M
 # disk), the TNFS part of fujinet_restart (a tnfsd).
@@ -33,6 +34,7 @@ jobs:
           pacman -Syu --noconfirm --needed \
             base-devel cmake ninja python pkgconf git \
             gtk4 libadwaita desktop-file-utils appstream \
+            qt6-base qt6-shadertools \
             libx11 libxext libxrandr libxi libxss libxcursor libxkbcommon \
             wayland wayland-protocols libdrm mesa libpulse alsa-lib libxtst zlib \
             openssl

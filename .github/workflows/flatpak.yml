@@ -1,13 +1,14 @@
 name: Flatpak
 
-# Builds the GNOME flatpak from build-aux/flatpak, the strictest test of the
-# clone-and-build promise: the sandbox has no network during the build, so
-# anything the manifest does not declare is simply absent. The result is
+# Builds the GNOME and KDE flatpaks from build-aux/flatpak, the strictest
+# test of the clone-and-build promise: the sandbox has no network during the
+# build, so anything the manifest does not declare is simply absent. Each is
 # bundled into a single installable file and kept as an artifact:
 #
 #   flatpak install --user online.fujinet.go.pmd85.gnome.flatpak
+#   flatpak install --user online.fujinet.go.pmd85.kde.flatpak
 #
-# (the bundle names Flathub as its runtime repository, so the GNOME runtime
+# (the bundle names Flathub as its runtime repository, so the runtime
 # comes from there on a machine that has not set Flathub up).
 #
 # After the family's flatpak.yml (fujinet-go-atari800-desktop and
@@ -28,6 +29,7 @@ jobs:
       matrix:
         manifest:
           - build-aux/flatpak/online.fujinet.go.pmd85.gnome.yml
+          - build-aux/flatpak/online.fujinet.go.pmd85.kde.yml
     runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04

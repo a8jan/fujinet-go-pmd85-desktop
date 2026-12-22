@@ -14,22 +14,22 @@ desktop app. A member of the FujiNet Go desktop family.
 | **ROMs** | None needed: the monitors, BASIC-G and the stock modules come with the emulator and are built in (`COMPLIANCE.md`). |
 | **Peripherals** | MIF 85 music interface (SAA1099), PMD 32 disk drive (four drives), Mouse 602, 4004/482 joysticks from gamepads, bound keys or the mouse, a tape deck with a tape browser. |
 | **FujiNet** | The firmware's `COCO` (DriveWire) PC target, in-process as `libfujinet`, over a Becker port (I/O 3Eh/3Fh): DriveWire on TCP **11532**, web UI on **11533** (loopback). |
-| **Frontends** | GNOME (GTK4/libadwaita) and macOS (AppKit): display, Preferences, tape browser, Controllers window, FujiNet log, debugger. |
-| **Packaging** | `.deb`, `.rpm` and `.tar.gz`, a Flatpak, and a macOS arm64 app. |
+| **Frontends** | GNOME (GTK4/libadwaita), KDE (Qt6) and macOS (AppKit): display, Preferences, tape browser, Controllers window, FujiNet log; a debugger on GNOME and macOS. |
+| **Packaging** | `.deb`, `.rpm` and `.tar.gz` and a Flatpak for GNOME and for KDE, and a macOS arm64 app. |
 
 ## Installing
 
 From the [latest release](https://github.com/a8jan/fujinet-go-pmd85-desktop/releases/latest):
 
 - **Flatpak** (any Linux with flatpak): download
-  `fujinet-go-pmd85-gnome-<version>.flatpak`, then
-  `flatpak install --user ./fujinet-go-pmd85-gnome-<version>.flatpak`.
-  Flatpak offers to add Flathub for the GNOME runtime. A bundle does not
-  update itself; install each new release the same way. Its settings and
-  files are under `~/.var/app/online.fujinet.go.pmd85.gnome/`.
-- **`.deb` / `.rpm`**: for distributions with GTK 4.16 or newer and glibc
-  2.43, so Ubuntu 26.04 and as new. Older systems run the Flatpak. SDL3 is
-  built in.
+  `fujinet-go-pmd85-gnome-<version>.flatpak` (or `-kde-` for the KDE one),
+  then `flatpak install --user ./fujinet-go-pmd85-gnome-<version>.flatpak`.
+  Flatpak offers to add Flathub for the GNOME (KDE) runtime. A bundle does
+  not update itself; install each new release the same way. Its settings and
+  files are under `~/.var/app/online.fujinet.go.pmd85.gnome/` (`.kde`).
+- **`.deb` / `.rpm`**: `fujinet-go-pmd85-gnome` or `-kde`, for distributions
+  with GTK 4.16 (Qt 6.7 for KDE) or newer and glibc 2.43, so Ubuntu 26.04 and
+  as new. Older systems run the Flatpak. SDL3 is built in.
 - **macOS** (Apple Silicon, macOS 13.3 or newer): unzip
   `fujinet-go-pmd85-<version>-macos-arm64.zip`. The app is not notarized, so
   macOS asks before its first launch: right-click it and choose Open, or run
@@ -95,7 +95,7 @@ the PMD, each character on its PMD key, a line end as EOL with time for BASIC
 to store the line. A character the PMD has no key for is left out; any key
 stops it.
 
-| App key (Linux) | macOS | |
+| App key (GNOME, KDE) | macOS | |
 |---|---|---|
 | Alt+F5 | Cmd+R | RESET |
 | Alt+Shift+F5 | Cmd+Shift+R | Cold restart |
@@ -104,7 +104,7 @@ stops it.
 | Alt+V | Cmd+V | Paste |
 | Alt+F | Ctrl+Cmd+F | Fullscreen |
 | Alt+F9 | Option+F9, Cmd+J | Controllers window |
-| Alt+F12 | Option+F12, Cmd+D | Debugger |
+| Alt+F12 | Option+F12, Cmd+D | Debugger (not on KDE yet) |
 
 On a Mac, FujiNet CONFIG starts with K10, which is F11. If the Mac takes F11
 to show the desktop, turn that off in System Settings ▸ Keyboard ▸ Keyboard
@@ -258,7 +258,8 @@ on `/tmp/ttyFN0`, logs what passes between it and pmd85pico.
     ctest --test-dir build
 
 Needs CMake 3.20+, a C11/C++17 compiler, SDL3, and GTK 4.16 with libadwaita
-1.5 for the GNOME frontend (Xcode on a Mac). The FujiNet runtime build also
+1.5 for the GNOME frontend, Qt 6.7 (Widgets, ShaderTools) for the KDE one
+(Xcode on a Mac). The FujiNet runtime build also
 needs bash, Python 3 with PyYAML and Jinja2, OpenSSL, expat and zlib;
 `-DWITH_FUJINET=OFF` skips it. GPMD85Emulator and fujinet-firmware are
 fetched at their pins (`cmake/Dependencies.cmake`); `-DGPMD85_SRC=<dir>` uses
@@ -269,10 +270,12 @@ a local GPMD85Emulator checkout instead.
   GNOME 51 SDK (flatpak). That build leaves FujiNet out and uses the runtime a
   host build made in `tools/fujinet/work/out/` (the `cmake` above, frontend or
   not). `install-desktop` adds a launcher entry; `tools/dev-gnome.sh` lists
-  the rest.
+  the rest. `tools/dev-kde.sh` does the same for the KDE frontend in the KDE
+  6.11 SDK (Qt below 6.7, as Ubuntu 24.04's 6.4).
 - **Flatpak:** `flatpak-builder --user --install build-flatpak
-  build-aux/flatpak/online.fujinet.go.pmd85.gnome.yml`.
-- **Packages:** configure with `-DCMAKE_INSTALL_PREFIX=/usr -DFRONTEND=gnome`,
+  build-aux/flatpak/online.fujinet.go.pmd85.gnome.yml` (`.kde.yml`).
+- **Packages:** configure with `-DCMAKE_INSTALL_PREFIX=/usr -DFRONTEND=gnome`
+  (or `kde`),
   build, then `cpack` in the build folder. `.github/workflows/packages.yml`
   does it with SDL3 linked statically.
 - **macOS:** built on CI (`.github/workflows/macos.yml`).

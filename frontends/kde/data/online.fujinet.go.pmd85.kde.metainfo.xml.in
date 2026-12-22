@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>online.fujinet.go.pmd85.kde</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>FujiNet Go PMD 85 (KDE)</name>
+  <summary>The Tesla PMD 85 computers with a built-in FujiNet</summary>
+  <description>
+    <p>
+      The Tesla PMD 85 with a FujiNet plugged in: the machine boots into
+      FujiNet CONFIG, browses network hosts and a local SD folder, and loads
+      ROM modules from them straight into the MegaModule, all in one
+      application.
+    </p>
+    <p>
+      The emulator is GPMD85Emulator. The PMD 85-1, 85-2, 85-2A and 85-3, Mato,
+      Didaktik Alfa and Alfa 2 and Consul 2717 are there, with the MIF 85 music
+      interface, the PMD 32 disk drive, the Mouse 602 and the 4004/482
+      joysticks. FujiNet runs inside the application and talks to the PMD over
+      DriveWire on a Becker port.
+    </p>
+    <p>
+      The monitors and BASIC come with the emulator. Tapes load and save with
+      a tape browser, gamepads are picked up as they are plugged in and out,
+      and a native debugger shows the 8080, disassembly with breakpoints on
+      memory and I/O ports, the chips, the I/O log and every DriveWire packet.
+    </p>
+  </description>
+  <launchable type="desktop-id">online.fujinet.go.pmd85.kde.desktop</launchable>
+  <icon type="stock">online.fujinet.go.pmd85.kde</icon>
+  <!-- Software centres classify from these, not from the .desktop
+       Categories= line; without them the app lands in no section at all. -->
+  <categories>
+    <category>Game</category>
+    <category>Emulator</category>
+  </categories>
+  <!-- Fetched from the repository at this release's tag
+       (data/screenshots/README.md). -->
+  <screenshots>
+    <screenshot type="default">
+      <caption>FujiNet CONFIG on a PMD 85-2A, its host and device slots</caption>
+      <image>https://raw.githubusercontent.com/a8jan/fujinet-go-pmd85-desktop/v@PROJECT_VERSION@/data/screenshots/1_running_config.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The debugger: 8080 disassembly with the monitor's routines named</caption>
+      <image>https://raw.githubusercontent.com/a8jan/fujinet-go-pmd85-desktop/v@PROJECT_VERSION@/data/screenshots/2_debugger.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Preferences</caption>
+      <image>https://raw.githubusercontent.com/a8jan/fujinet-go-pmd85-desktop/v@PROJECT_VERSION@/data/screenshots/3_preferences.png</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://fujinet.online/</url>
+  <url type="bugtracker">https://github.com/a8jan/fujinet-go-pmd85-desktop/issues</url>
+  <developer id="online.fujinet">
+    <name>FujiNet</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <!-- The CURRENT release templates its version from @PROJECT_VERSION@, so
+         it cannot disagree with the tree; past releases are literal. The
+         release job checks that this first entry is still a template. -->
+    <release version="@PROJECT_VERSION@" date="2026-12-14">
+      <description>
+        <p>
+          ROM modules come from FujiNet: a .rmm or .mrm image mounted from
+          CONFIG is pushed by FujiNet straight into the MegaModule, by the
+          built-in FujiNet (now fujinet-firmware 511dfeebe) or an external
+          one with firmware from 2026-12-10 on.
+        </p>
+        <ul>
+          <li>The built-in CONFIG is rebuilt with the current fujinet-config
+            and fujinet-lib: failed reads, directory file sizes and a stray
+            byte after a reset during a push are fixed. An untouched copy of
+            the previous one in the ROM folder is replaced.</li>
+          <li>A machine reset cancels a ROM push in progress.</li>
+          <li>The Becker port's control bits on port 3Eh (TX ready, discard
+            what is not sent or not read) match the pmd85pico card.</li>
+          <li>The debugger's FujiNet tab lists ROM pushes.</li>
+          <li>After a smaller ROM image, the MegaModule no longer keeps the
+            later pages of a larger one loaded before.</li>
+          <li>macOS: the PMD's ":" key works with U.S. International, and the
+            digit row types digits with national layouts such as Czech.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.2.0" date="2026-11-30">
+      <description>
+        <p>
+          The pmd85-headless tool now comes with the application: it runs a
+          PMD program with no window, scripted (keys, typing, debugger
+          commands, profiling, tracing), and gives the results back as text,
+          screenshots and recordings. Handy for developing PMD software, by
+          hand or with an AI assistant.
+        </p>
+        <ul>
+          <li>It is installed with the Linux packages, is in the Flatpak and
+            sits inside the macOS app, and uses the application's own
+            FujiNet. --help lists its options.</li>
+          <li>Its results go to the standard output, and --key SHIFT presses
+            the PMD's SHIFT.</li>
+          <li>The FujiNet console log updates ten times a second.</li>
+          <li>The settings file no longer keeps the settings the current
+            Preferences replaced.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-11-28">
+      <description>
+        <p>
+          First release: GPMD85Emulator with an in-process FujiNet over
+          DriveWire, every PMD 85 model, the PMD 32, MIF 85, Mouse 602 and
+          joysticks, a tape browser, native GNOME and macOS frontends and a
+          native debugger.
+        </p>
+      </description>
+    </release>
+  </releases>
+</component>
