@@ -845,10 +845,14 @@ static unsigned modifierUsage(NSEvent *e, BOOL *down)
         return;
     }
     /* Shift and Control bind; Option and Command are the app's */
-    if (_view.map == 2 && usage && down && pmd85session_key_bindable(usage)) {
-        _swallowCode = e.keyCode + 1u;
-        [self bindKey:usage];
-        return;
+    if (_view.map == 2 && usage && down) {
+        if (!pmd85session_key_bindable(usage)) {
+            [self say:@"Option and Command stay the app's keys: pick another"];
+        } else {
+            _swallowCode = e.keyCode + 1u;
+            [self bindKey:usage];
+            return;
+        }
     }
     PmdForwardModifier(_session, e);
 }
