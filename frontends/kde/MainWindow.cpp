@@ -54,6 +54,7 @@
 #include "SoftDisplayWidget.h"
 #include "TapeWindow.h"
 #include "controllers/ControllersWindow.h"
+#include "debugger/DebuggerWindow.h"
 
 #ifndef PMD85_VERSION_STRING
 #define PMD85_VERSION_STRING "0.0.0"
@@ -113,6 +114,12 @@ MainWindow::MainWindow(pmd85session *session, QWidget *parent)
 
     m_status = new QLabel(this);
     statusBar()->addWidget(m_status, 1);
+    /* A toast hides the status text while it shows. QStatusBar does that
+     * itself only for a widget already on screen: a toast before the window
+     * is (a gamepad found at start) would leave the two drawn over each
+     * other. */
+    connect(statusBar(), &QStatusBar::messageChanged, m_status,
+            [this](const QString &message) { m_status->setVisible(message.isEmpty()); });
     {
         auto *leds = new QWidget(this);
         auto *row = new QHBoxLayout(leds);
@@ -148,6 +155,13 @@ MainWindow::MainWindow(pmd85session *session, QWidget *parent)
         QTimer::singleShot(0, this, [this] { pmdControllersToggle(this, m_session); });
     if (qEnvironmentVariableIsSet("PMD85_OPEN_TAPE"))
         QTimer::singleShot(0, this, [this] { TapeWindow::show(this, m_session); });
+    if (qEnvironmentVariableIsSet("PMD85_OPEN_DEBUGGER"))
+        QTimer::singleShot(0, this, [this] {
+            DebuggerWindow::show(this, m_session);
+            /* "run": open it, but leave the machine running */
+            if (qEnvironmentVariable("PMD85_OPEN_DEBUGGER") == QLatin1String("run"))
+                QTimer::singleShot(200, this, [this] { pmd85debug_resume(pmd85session_debugger(m_session)); });
+        });
 }
 
 MainWindow::~MainWindow()
@@ -263,7 +277,7 @@ bool MainWindow::hotkey(QKeyEvent *e)
         pmdControllersToggle(this, m_session);
         return true;
     case Qt::Key_F12:
-        toast(QStringLiteral("The debugger is not in the KDE app yet: use the GNOME or macOS app"));
+        DebuggerWindow::toggle(this, m_session);
         return true;
     case Qt::Key_V:
         paste();
@@ -819,6 +833,8 @@ void MainWindow::buildMenus()
             });
     }
     view->addAction(QStringLiteral("Fullscreen\tAlt+F"), this, &MainWindow::toggleFullscreen);
+    view->addSeparator();
+    view->addAction(QStringLiteral("Debugger\tAlt+F12"), this, [this] { DebuggerWindow::show(this, m_session); });
 
     /* ---- FujiNet ---- */
     QMenu *fujinet = menuBar()->addMenu(QStringLiteral("FujiNet"));

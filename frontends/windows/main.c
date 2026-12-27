@@ -47,6 +47,8 @@
 #include <wchar.h>
 
 #include "controllers/controllers_window.h"
+#include "debugger/dbg_window.h"
+#include "pmd85debug.h"
 #include "devgrab.h"
 #include "display.h"
 #include "fujilog.h"
@@ -348,7 +350,7 @@ static int hotkey(WPARAM vk)
         pmd_controllers_toggle(g_hwnd, g_session);
         return 1;
     case VK_F12:
-        pmd_app_toast("The debugger is not in the Windows app yet: use the GNOME or macOS app");
+        pmd85_debugger_toggle(g_hwnd, g_session);
         return 1;
     }
     return 0;
@@ -1048,7 +1050,7 @@ static void command(UINT id)
         pmd_app_toast("Cold restart");
         break;
     case IDM_FULLSCREEN:      toggle_fullscreen(); break;
-    case IDM_DEBUGGER:        hotkey(VK_F12); break;
+    case IDM_DEBUGGER:        pmd85_debugger_show(g_hwnd, g_session); break;
     case IDM_FUJINET_WEBUI:
         if (pmd85session_fujinet_external(g_session))
             pmd_app_toast("FujiNet is external: use its own web UI");
@@ -1244,11 +1246,16 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         pmd_tape_window_show(g_hwnd, g_session);
     if (getenv("PMD85_OPEN_SETTINGS"))
         pmd_prefs_show(g_hwnd, g_session);
+    if (getenv("PMD85_OPEN_DEBUGGER")) {
+        pmd85_debugger_show(g_hwnd, g_session);
+        /* "run": open it, but leave the machine running */
+        if (!strcmp(getenv("PMD85_OPEN_DEBUGGER"), "run")) pmd85debug_resume(pmd85session_debugger(g_session));
+    }
     pmd_devgrab_run(g_hwnd, g_session);
 
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
-        if (pmd_controllers_pretranslate(&msg) || pmd_tape_pretranslate(&msg) ||
-            pmd_prefs_pretranslate(&msg))
+        if (pmd85_debugger_pretranslate(&msg) || pmd_controllers_pretranslate(&msg) ||
+            pmd_tape_pretranslate(&msg) || pmd_prefs_pretranslate(&msg))
             continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);

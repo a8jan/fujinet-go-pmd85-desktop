@@ -15,10 +15,10 @@
  *   4 Watches      addresses, symbols and ranges with their live values
  *   5 I/O          the memory map, the 8255s, the 8253, the 8251, the
  *                  modules and the Becker link; the I/O log beside it
- *   6 Trace        the instruction ring, live while the machine runs
- *   7 History      the same ring, read when the machine stops
- *   8 Symbols      every known symbol (the monitor's, and loaded ones)
- *   9 FujiNet      every DriveWire packet, with the Becker port's state
+ *   6 Trace        the instruction ring: live while the machine runs, all of
+ *                  it (as recorded) at a stop
+ *   7 Symbols      every known symbol (the monitor's, and loaded ones)
+ *   8 FujiNet      every DriveWire packet, with the Becker port's state
  * The registers (PC SP A F BC DE HL, the flags S Z AC P CY) sit under the
  * tabs and are editable while the machine is stopped. Any tab can be popped
  * out into a window of its own (Pop Out, then Dock; closing that window
@@ -69,7 +69,7 @@
 #define LIVE_TICKS 5            /* 5 x 100 ms: the live refresh while running */
 
 enum { TAB_CONSOLE, TAB_DISASM, TAB_MEMORY, TAB_BREAKS, TAB_WATCHES, TAB_IO, TAB_TRACE,
-       TAB_HISTORY, TAB_SYMBOLS, TAB_FUJINET, NUM_TABS };
+       TAB_SYMBOLS, TAB_FUJINET, NUM_TABS };
 
 /* The blue of the PMD 85's K0-K11 keys (as in the app's icon), dimmed so the
  * white reads on it: the PC's line, the Run button while stopped, Record. */
@@ -245,12 +245,12 @@ static void setButtonAccent(NSButton *button, BOOL active)
     NSTextField *_ioFilter, *_ioNote;
     uint64_t _ioSig, _ioCapSig;   /* the log shown; the port set given to the engine */
 
-    /* Trace (0) and History (1) share one ring */
-    NSButton *_hRec[2];
-    NSPopUpButton *_hFilter[2];
-    NSTextField *_hRange[2], *_hNote[2];
-    NSTextView *_hText[2];
-    uint64_t _hSig[2];
+    /* Trace: the engine's instruction ring */
+    NSButton *_hRec;
+    NSPopUpButton *_hFilter;
+    NSTextField *_hRange, *_hNote;
+    NSTextView *_hText;
+    uint64_t _hSig;
 
     /* Symbols */
     NSTextField *_symFilter, *_symCount, *_symInfo, *_symName, *_symAddr;
@@ -269,7 +269,7 @@ static void setButtonAccent(NSButton *button, BOOL active)
 
 static NSString *const kTabTitles[NUM_TABS] = {
     @"Console", @"Disassembly", @"Memory", @"Breakpoints", @"Watches", @"I/O", @"Trace",
-    @"History", @"Symbols", @"FujiNet"
+    @"Symbols", @"FujiNet"
 };
 
 /* The register fields, in strip order: label, hex digits, the engine's register. */
@@ -290,7 +290,7 @@ static int tabFromText(const char *tab)
 {
     static const struct { const char *name; int tab; } aliases[] = {
         { "cpu", TAB_DISASM }, { "disasm", TAB_DISASM }, { "io", TAB_IO }, { "iolog", TAB_IO },
-        { "breaks", TAB_BREAKS }, { "mem", TAB_MEMORY }, { "regs", TAB_CONSOLE },
+        { "breaks", TAB_BREAKS }, { "mem", TAB_MEMORY }, { "regs", TAB_CONSOLE }, { "history", TAB_TRACE },
     };
     if (!tab || !*tab)
         return -1;
@@ -756,7 +756,7 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
     _selected = -1;
     _symSelected = -1;
     _ioSig = ~(uint64_t)0;
-    _hSig[0] = _hSig[1] = ~(uint64_t)0;
+    _hSig = ~(uint64_t)0;
     _symAddrs = [NSMutableArray array];
     _history = [NSMutableArray array];
     [self buildWindow];
@@ -860,12 +860,12 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
 }
 
 /* A new stop (a pause, a breakpoint, a step): the disassembly goes back to
- * the PC even if the reader scrolled away; the Trace and History logs redraw
- * and follow their newest line. */
+ * the PC even if the reader scrolled away; the Trace log redraws and
+ * follows its newest line. */
 - (void)recentreViews
 {
     _followPc.state = NSControlStateValueOn;
-    _hSig[0] = _hSig[1] = ~(uint64_t)0;
+    _hSig = ~(uint64_t)0;
 }
 
 /* The poll: refresh on a stop, a resume or a command (the generation), and
@@ -891,7 +891,7 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
         [self refreshIolog:NO];
     if (!stop.paused && [self tabVisible:TAB_TRACE] && ++_traceTicks >= TRACE_TICKS) {
         _traceTicks = 0;        /* the Trace tab follows the machine */
-        [self refreshHist:0];
+        [self refreshTrace];
     }
     if (++_liveTicks >= LIVE_TICKS) {
         _liveTicks = 0;
@@ -1170,20 +1170,20 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
     return page;
 }
 
-/* Trace (idx 0) and History (idx 1): two views of the engine's one ring. */
-- (NSView *)buildHist:(int)idx
+/* Trace: Record, a filter, Clear, and the engine's instruction ring. */
+- (NSView *)buildTrace
 {
-    _hRec[idx] = [self button:@"Record" action:@selector(histRec:)];
-    [_hRec[idx] setButtonType:NSButtonTypePushOnPushOff];
-    _hRec[idx].toolTip = @"Record every instruction the CPU runs (the machine runs slower)";
-    _hFilter[idx] = [self popup:@[@"All instructions", @"Branches only", @"In range", @"IN/OUT only"]
+    _hRec = [self button:@"Record" action:@selector(histRec:)];
+    [_hRec setButtonType:NSButtonTypePushOnPushOff];
+    _hRec.toolTip = @"Record every instruction the CPU runs (the machine runs slower)";
+    _hFilter = [self popup:@[@"All instructions", @"Branches only", @"In range", @"IN/OUT only"]
                          action:@selector(histChanged:)];
-    _hRange[idx] = [self field:@"range: 8000-8FFF or a symbol" width:200 action:@selector(histChanged:)];
-    _hNote[idx] = [self hint:@""];
-    NSStackView *bar = hstack(@[_hRec[idx], _hFilter[idx], _hRange[idx],
-                                [self button:@"Clear" action:@selector(histClear:)], _hNote[idx]]);
+    _hRange = [self field:@"range: 8000-8FFF or a symbol" width:200 action:@selector(histChanged:)];
+    _hNote = [self hint:@""];
+    NSStackView *bar = hstack(@[_hRec, _hFilter, _hRange,
+                                [self button:@"Clear" action:@selector(histClear:)], _hNote]);
     NSScrollView *scroll;
-    _hText[idx] = monoView(&scroll, NO);
+    _hText = monoView(&scroll, NO);
     NSStackView *page = vstack(@[bar, scroll]);
     fill(page, bar);
     fill(page, scroll);
@@ -1315,7 +1315,7 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
 
     _tabs = [[NSTabView alloc] init];
     NSArray *pages = @[ [self buildConsole], [self buildDisasm], [self buildMemory], [self buildBreaks],
-                        [self buildWatches], [self buildIo], [self buildHist:0], [self buildHist:1],
+                        [self buildWatches], [self buildIo], [self buildTrace],
                         [self buildSymbols], [self buildFujinet] ];
     for (int tab = 0; tab < NUM_TABS; tab++) {
         NSTabViewItem *item = [[NSTabViewItem alloc] initWithIdentifier:kTabTitles[tab]];
@@ -1624,7 +1624,7 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
 {
     (void)sender;
     pmd85debug_set_syntax(_dbg, (i8080_syntax)_syntax.indexOfSelectedItem);
-    _hSig[0] = _hSig[1] = ~(uint64_t)0;
+    _hSig = ~(uint64_t)0;
     _ioSig = ~(uint64_t)0;
     _bpSig = nil;
     [self refreshNow];
@@ -1634,7 +1634,7 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
 {
     (void)sender;
     pmd85debug_set_hex_style(_dbg, (i8080_hex)_hexStyle.indexOfSelectedItem);
-    _hSig[0] = _hSig[1] = ~(uint64_t)0;
+    _hSig = ~(uint64_t)0;
     _ioSig = ~(uint64_t)0;
     _bpSig = nil;
     _wtSig = nil;
@@ -2018,15 +2018,13 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
     [self refreshIolog:YES];
 }
 
-/* Both Record buttons follow the engine's one recorder. */
+/* The Record button follows the engine's one recorder. */
 - (void)syncRecord:(BOOL)active
 {
-    for (int which = 0; which < 2; which++) {
-        const NSInteger want = active ? NSControlStateValueOn : NSControlStateValueOff;
-        if (_hRec[which].state != want) {
-            _hRec[which].state = want;
-            setButtonAccent(_hRec[which], active);
-        }
+    const NSInteger want = active ? NSControlStateValueOn : NSControlStateValueOff;
+    if (_hRec.state != want) {
+        _hRec.state = want;
+        setButtonAccent(_hRec, active);
     }
 }
 
@@ -2034,14 +2032,14 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
 {
     pmd85debug_trace_enable(_dbg, sender.state == NSControlStateValueOn);
     [self syncRecord:pmd85debug_trace_enabled(_dbg) != 0];
-    _hSig[0] = _hSig[1] = ~(uint64_t)0;
+    _hSig = ~(uint64_t)0;
     [self refreshTab];
 }
 
 - (void)histChanged:(id)sender
 {
     (void)sender;
-    _hSig[0] = _hSig[1] = ~(uint64_t)0;
+    _hSig = ~(uint64_t)0;
     [self refreshTab];
 }
 
@@ -2049,7 +2047,7 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
 {
     (void)sender;
     pmd85debug_trace_clear(_dbg);
-    _hSig[0] = _hSig[1] = ~(uint64_t)0;
+    _hSig = ~(uint64_t)0;
     [self refreshTab];
 }
 
@@ -2187,8 +2185,7 @@ static NSString *stopLine(const pmd85debug_stop *stop, NSString *running)
         [self refreshIo];
         [self refreshIolog:NO];
         break;
-    case TAB_TRACE: [self refreshHist:0]; break;
-    case TAB_HISTORY: [self refreshHist:1]; break;
+    case TAB_TRACE: [self refreshTrace]; break;
     case TAB_SYMBOLS: [self refreshSymbols:NO]; break;
     case TAB_FUJINET: [self refreshFujinet:NO]; break;
     default: break;
@@ -2680,39 +2677,33 @@ static void appendPio(NSMutableString *text, const char *name, const pmd85debug_
     setStyledText(_symList, styled);
 }
 
-/* Trace (idx 0) and History (idx 1): the newest HIST_SHOWN lines of the
- * engine's ring that pass the filter, oldest first. Trace follows the ring
- * while the machine runs; History is read once it has stopped. */
-- (void)refreshHist:(int)idx
+/* Trace: the newest HIST_SHOWN lines of the engine's ring that pass the
+ * filter, oldest first; followed while the machine runs, read whole at a
+ * stop. */
+- (void)refreshTrace
 {
     static pmd85debug_trace_entry ring[HIST_RING];
     static int hit[HIST_SHOWN];
     const BOOL recording = pmd85debug_trace_enabled(_dbg) != 0;
-    const BOOL stopped = pmd85debug_is_paused(_dbg) != 0;
     const int total = pmd85debug_trace_count(_dbg);
     [self syncRecord:recording];
 
-    if (idx == 1 && !stopped) {
-        _hNote[1].stringValue = @"Stop the machine to read its history.";
-        _hSig[1] = ~(uint64_t)0;
-        return;
-    }
     pmd85debug_trace_entry newest;
     memset(&newest, 0, sizeof newest);
     pmd85debug_trace_read(_dbg, &newest, 1);
     const uint64_t sig = ((uint64_t)total << 40) ^ newest.tstates ^ (recording ? 1 : 0);
-    if (sig == _hSig[idx])
+    if (sig == _hSig)
         return;
 
     uint32_t low = 0, high = 0xFFFF;
     int filter = PMD85DEBUG_TRACE_ALL;
-    switch (_hFilter[idx].indexOfSelectedItem) {
+    switch (_hFilter.indexOfSelectedItem) {
     case 1:
         filter = PMD85DEBUG_TRACE_BRANCHES;
         break;
     case 2:
-        if (!pmd85sym_parse_range(_dbg, PMD85DEBUG_SPACE_CPU, _hRange[idx].stringValue.UTF8String, &low, &high)) {
-            _hNote[idx].stringValue = @"Type a range: 8000-8FFF, a symbol, symbol..symbol";
+        if (!pmd85sym_parse_range(_dbg, PMD85DEBUG_SPACE_CPU, _hRange.stringValue.UTF8String, &low, &high)) {
+            _hNote.stringValue = @"Type a range: 8000-8FFF, a symbol, symbol..symbol";
             return;
         }
         filter = PMD85DEBUG_TRACE_RANGE;
@@ -2723,7 +2714,7 @@ static void appendPio(NSMutableString *text, const char *name, const pmd85debug_
     default:
         break;
     }
-    _hSig[idx] = sig;
+    _hSig = sig;
     /* newest first: unfiltered, only the lines shown are needed */
     int count = pmd85debug_trace_read(_dbg, ring, filter == PMD85DEBUG_TRACE_ALL ? HIST_SHOWN : HIST_RING);
     if (count < 0)
@@ -2748,11 +2739,11 @@ static void appendPio(NSMutableString *text, const char *name, const pmd85debug_
         [text appendString:cstr(line)];
         [text appendString:@"\n"];
     }
-    _hNote[idx].stringValue = [NSString stringWithFormat:@"%@, %d instruction%s%@",
+    _hNote.stringValue = [NSString stringWithFormat:@"%@, %d instruction%s%@",
                                                          recording ? @"recording" : @"recording off", total,
                                                          total == 1 ? "" : "s",
                                                          matched > shown ? @", newest 2000 shown" : @""];
-    setText(_hText[idx], text, YES);
+    setText(_hText, text, YES);
 }
 
 /* An exchange's bytes as the Becker port's own debug dump has them: a line

@@ -14,7 +14,7 @@ desktop app. A member of the FujiNet Go desktop family.
 | **ROMs** | None needed: the monitors, BASIC-G and the stock modules come with the emulator and are built in (`COMPLIANCE.md`). |
 | **Peripherals** | MIF 85 music interface (SAA1099), PMD 32 disk drive (four drives), Mouse 602, 4004/482 joysticks from gamepads, bound keys or the mouse, a tape deck with a tape browser. |
 | **FujiNet** | The firmware's `COCO` (DriveWire) PC target, in-process as `libfujinet`, over a Becker port (I/O 3Eh/3Fh): DriveWire on TCP **11532**, web UI on **11533** (loopback). |
-| **Frontends** | GNOME (GTK4/libadwaita), KDE (Qt6), macOS (AppKit) and Windows (Win32): display, Preferences, tape browser, Controllers window, FujiNet log; a debugger on GNOME and macOS. |
+| **Frontends** | GNOME (GTK4/libadwaita), KDE (Qt6), macOS (AppKit) and Windows (Win32): display, Preferences, tape browser, Controllers window, FujiNet log, and a debugger. |
 | **Packaging** | `.deb`, `.rpm` and `.tar.gz` and a Flatpak for GNOME and for KDE, a macOS arm64 app, and a Windows x64 zip. |
 
 ## Installing
@@ -110,7 +110,7 @@ stops it.
 | Alt+V | Cmd+V | Paste |
 | Alt+F | Ctrl+Cmd+F | Fullscreen |
 | Alt+F9 | Option+F9, Cmd+J | Controllers window |
-| Alt+F12 | Option+F12, Cmd+D | Debugger (not on KDE and Windows yet) |
+| Alt+F12 | Option+F12, Cmd+D | Debugger |
 
 On a Mac, FujiNet CONFIG starts with K10, which is F11. If the Mac takes F11
 to show the desktop, turn that off in System Settings ▸ Keyboard ▸ Keyboard
@@ -148,7 +148,9 @@ Out Shift+F8, a breakpoint on the selected line F9. Tabs:
 - Memory;
 - Breakpoints: on execution, memory reads and writes, and IN and OUT ports,
   with conditions;
-- Watches, Trace and History;
+- Watches;
+- Trace: the instructions run, live while the machine runs and all of them at
+  a stop;
 - I/O: the chips' state and the log of port accesses, with a capture filter;
 - Symbols: the monitor's, plus z88dk `.map` and `EQU` files;
 - FujiNet: every DriveWire packet both ways.

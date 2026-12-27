@@ -85,7 +85,9 @@ typedef struct {
     /* Map mode */
     guint swallow_keycode;             /* the key Map took: its repeats and release */
     unsigned pad_gen;
+    gboolean pad_resync;               /* a pick was made: the next tick resyncs */
     int npads_listed;
+    char pad_names[MAX_PADS * 96 + 8]; /* the names the drop-downs list now */
     gboolean syncing;                  /* filling the drop-downs: no assignments */
 } Ctl;
 
@@ -543,31 +545,54 @@ static void on_key_released(GtkEventControllerKey *k, guint keyval, guint keycod
 
 /* ---- the gamepads under the K20s ------------------------------------------------------- */
 
+/* The drop-downs from the session's pads. A drop-down's list is replaced
+ * only when the pads themselves changed: a new model under an open popover
+ * (a pick being made) can wedge GTK, so a pick changes the selection only. */
 static void sync_pads(Ctl *c)
 {
     const int n = MIN(pmd85session_gamepad_count(c->session), MAX_PADS);
+    char names[sizeof c->pad_names];
+    gboolean relist;
+    size_t used = 0;
+    names[0] = '\0';
+    for (int i = 0; i < n; i++) {
+        char name[96];
+        pmd85session_gamepad_name(c->session, i, name, sizeof name);
+        used += (size_t)g_snprintf(names + used, sizeof names - used, "%s\n", name);
+        if (used >= sizeof names) used = sizeof names - 1;
+    }
+    relist = n != c->npads_listed || strcmp(names, c->pad_names) != 0;
     c->syncing = TRUE;
     for (int p = 0; p < PMD85_JOYSTICKS; p++) {
-        GtkStringList *list = gtk_string_list_new(NULL);
         int selected = 0;
         char note[160] = "";
-        gtk_string_list_append(list, "Automatic");
         for (int i = 0; i < n; i++) {
             char name[96];
             pmd85session_gamepad_name(c->session, i, name, sizeof name);
-            gtk_string_list_append(list, name);
             if (pmd85session_gamepad_assignment(c->session, i) == p) selected = i + 1;
             if (pmd85session_gamepad_effective_port(c->session, i) == p && !note[0])
                 g_snprintf(note, sizeof note, "Driven by %s", name);
         }
-        gtk_drop_down_set_model(GTK_DROP_DOWN(c->pad_drop[p]), G_LIST_MODEL(list));
-        gtk_drop_down_set_selected(GTK_DROP_DOWN(c->pad_drop[p]), (guint)selected);
-        g_object_unref(list);
+        if (relist) {
+            GtkStringList *list = gtk_string_list_new(NULL);
+            gtk_string_list_append(list, "Automatic");
+            for (int i = 0; i < n; i++) {
+                char name[96];
+                pmd85session_gamepad_name(c->session, i, name, sizeof name);
+                gtk_string_list_append(list, name);
+            }
+            gtk_drop_down_set_model(GTK_DROP_DOWN(c->pad_drop[p]), G_LIST_MODEL(list));
+            g_object_unref(list);
+        }
+        if (gtk_drop_down_get_selected(GTK_DROP_DOWN(c->pad_drop[p])) != (guint)selected)
+            gtk_drop_down_set_selected(GTK_DROP_DOWN(c->pad_drop[p]), (guint)selected);
         gtk_label_set_text(GTK_LABEL(c->pad_note[p]),
                            note[0] ? note : n ? "No gamepad on it" : "No gamepad connected");
     }
     c->npads_listed = n;
+    g_strlcpy(c->pad_names, names, sizeof c->pad_names);
     c->pad_gen = pmd85session_gamepad_generation(c->session);
+    c->pad_resync = FALSE;
     c->syncing = FALSE;
 }
 
@@ -589,7 +614,9 @@ static void on_pad_selected(GObject *o, GParamSpec *ps, gpointer data)
     } else if ((int)sel - 1 < c->npads_listed) {
         pmd85session_gamepad_assign(c->session, (int)sel - 1, port);
     }
-    sync_pads(c);
+    /* the other drop-down (and this one's note) follow on the next tick, once
+     * this one's popover is done with the pick */
+    c->pad_resync = TRUE;
 }
 
 /* ---- the frame timer ------------------------------------------------------------------- */
@@ -619,7 +646,7 @@ static gboolean tick(gpointer data)
                                         sizeof stolen);
         bound(c, pmd85_pad_button_name(button), stolen);
     }
-    if (pmd85session_gamepad_generation(c->session) != c->pad_gen)
+    if (c->pad_resync || pmd85session_gamepad_generation(c->session) != c->pad_gen)
         sync_pads(c);
     /* repaint only what changed */
     if (c->dirty[0] || joys_changed(&st, &c->drawn_st[0]) ||
@@ -740,6 +767,7 @@ static Ctl *build(Pmd85Window *main, pmd85session *session)
     c->drag_port = -1;
     c->fire_port[0] = c->fire_port[1] = -1;
     c->key_held = -1;
+    c->npads_listed = -1;            /* the first sync fills the drop-downs */
     pmd85session_controls_state(session, &c->st);
     c->view.show_bindings = pmd85session_get_int(session, "controllers_show_bindings", 0) > 0;
 

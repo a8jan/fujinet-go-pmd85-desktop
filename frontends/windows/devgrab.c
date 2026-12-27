@@ -1,8 +1,8 @@
 /*
  * PMD85_GRAB=<folder>: a look at every window without anyone at the screen
  * (development, CI). A few seconds after start the main window, the
- * Controllers window (with its keyboard), the Tape window and each page of
- * Preferences are opened, brought to the front and saved there as .bmp from
+ * Controllers window (with its keyboard), the Tape window, each page of
+ * Preferences and each tab of the debugger are opened, brought to the front and saved there as .bmp from
  * the screen, and the app quits. Windows appear on the screen meanwhile.
  *
  * Copyright (C) 2026 FujiNet Go contributors
@@ -19,6 +19,7 @@
 #include "app.h"
 #include "controllers/art_d2d.h"
 #include "controllers/controllers_window.h"
+#include "debugger/dbg_window.h"
 #include "prefs.h"
 #include "tape.h"
 
@@ -128,6 +129,112 @@ static void save_art(pmd85session *session, int scene, const char *dir, const ch
     ReleaseDC(NULL, screen);
 }
 
+/* A window and its children drawn into dc, each through WM_PRINT, parents
+ * first and siblings bottom to top: a GDI window's picture without the
+ * screen (which Wine on Wayland cannot read back), for windows of plain
+ * controls such as the debugger. */
+static void print_tree(HWND w, HDC dc, HWND top)
+{
+    POINT o = { 0, 0 };
+    HWND c;
+    MapWindowPoints(w, top, &o, 1);
+    SetViewportOrgEx(dc, o.x, o.y, NULL);
+    SendMessageW(w, WM_PRINT, (WPARAM)dc, PRF_CLIENT | PRF_ERASEBKGND | (w == top ? 0 : PRF_NONCLIENT));
+    {   /* Wine asks no client paint of a window with a scroll bar: ask it */
+        POINT c0 = { 0, 0 };
+        ClientToScreen(w, &c0);
+        ScreenToClient(top, &c0);
+        if (GetWindowLongW(w, GWL_STYLE) & WS_VSCROLL) {
+            SetViewportOrgEx(dc, c0.x, c0.y, NULL);
+            SendMessageW(w, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT);
+        }
+    }
+    c = GetWindow(w, GW_CHILD);
+    if (!c) return;
+    for (c = GetWindow(c, GW_HWNDLAST); c; c = GetWindow(c, GW_HWNDPREV))
+        if (IsWindowVisible(c)) print_tree(c, dc, top);
+}
+
+static void save_printed(HWND w, const char *dir, const char *name)
+{
+    RECT r;
+    HDC screen, mem;
+    HBITMAP bmp;
+    BITMAPINFOHEADER bi;
+    char path[1024];
+    void *bits;
+    FILE *f;
+    if (!w || !GetClientRect(w, &r) || r.right <= 0 || r.bottom <= 0) return;
+    screen = GetDC(NULL);
+    mem = CreateCompatibleDC(screen);
+    memset(&bi, 0, sizeof bi);
+    bi.biSize = sizeof bi;
+    bi.biWidth = r.right;
+    bi.biHeight = -r.bottom;
+    bi.biPlanes = 1;
+    bi.biBitCount = 32;
+    bi.biCompression = BI_RGB;
+    bmp = CreateDIBSection(mem, (BITMAPINFO *)&bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    SelectObject(mem, bmp);
+    print_tree(w, mem, w);
+    GdiFlush();
+    snprintf(path, sizeof path, "%s\\%s.bmp", dir, name);
+    f = fopen(path, "wb");
+    if (f) {
+        BITMAPFILEHEADER fh;
+        const DWORD size = (DWORD)r.right * (DWORD)r.bottom * 4;
+        memset(&fh, 0, sizeof fh);
+        fh.bfType = 0x4D42;
+        fh.bfOffBits = sizeof fh + sizeof bi;
+        fh.bfSize = fh.bfOffBits + size;
+        fwrite(&fh, sizeof fh, 1, f);
+        fwrite(&bi, sizeof bi, 1, f);
+        fwrite(bits, size, 1, f);
+        fclose(f);
+    }
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    ReleaseDC(NULL, screen);
+}
+
+/* Every visible control of a window, a line each: its class, its rectangle in
+ * the window's client coordinates and its text (UTF-8), for a look at a
+ * layout the screen cannot show. */
+static void dump_tree(HWND w, FILE *f, HWND top, int depth)
+{
+    HWND c;
+    for (c = GetWindow(w, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
+        wchar_t cls[64], text[96];
+        char ucls[128], utext[300];
+        RECT r;
+        if (!IsWindowVisible(c)) continue;
+        GetClassNameW(c, cls, 64);
+        text[0] = 0;
+        GetWindowTextW(c, text, 96);
+        GetWindowRect(c, &r);
+        MapWindowPoints(NULL, top, (POINT *)&r, 2);
+        WideCharToMultiByte(CP_UTF8, 0, cls, -1, ucls, sizeof ucls, NULL, NULL);
+        WideCharToMultiByte(CP_UTF8, 0, text, -1, utext, sizeof utext, NULL, NULL);
+        for (char *q = utext; *q; q++)
+            if (*q == '\r' || *q == '\n' || *q == '\t') *q = ' ';
+        fprintf(f, "%d\t%s\t%ld\t%ld\t%ld\t%ld\t%.60s\n", depth, ucls, r.left, r.top, r.right, r.bottom, utext);
+        dump_tree(c, f, top, depth + 1);
+    }
+}
+
+static void save_tree(HWND w, const char *dir, const char *name)
+{
+    char path[1024];
+    FILE *f;
+    RECT r;
+    snprintf(path, sizeof path, "%s\\%s.txt", dir, name);
+    if (!w || !(f = fopen(path, "w"))) return;
+    GetClientRect(w, &r);
+    fprintf(f, "client\t%ld\t%ld\n", r.right, r.bottom);
+    dump_tree(w, f, w, 0);
+    fclose(f);
+}
+
 static HWND top_window(const wchar_t *title_start)
 {
     HWND w = NULL;
@@ -187,6 +294,32 @@ void pmd_devgrab_run(HWND main, pmd85session *session)
             SendMessageW(w, WM_NOTIFY, 900, (LPARAM)&nm);
             pump(400);
             save_bmp(w, dir, pages[i]);
+        }
+    }
+    /* the debugger, each of its nine tabs */
+    pmd85_debugger_show(main, session);
+    pump(1000);
+    w = top_window(L"PMD 85 Debugger");
+    if (w) {
+        HWND tabs = FindWindowExW(w, NULL, WC_TABCONTROLW, NULL);
+        for (int i = 0; i < 9; i++) {
+            char name[32];
+            NMHDR nm = { tabs, (UINT_PTR)GetDlgCtrlID(tabs), TCN_SELCHANGE };
+            SendMessageW(tabs, TCM_SETCURSEL, (WPARAM)i, 0);
+            SendMessageW(w, WM_NOTIFY, nm.idFrom, (LPARAM)&nm);
+            pump(500);
+            snprintf(name, sizeof name, "debugger-%d", i);
+            save_bmp(w, dir, name);
+            snprintf(name, sizeof name, "debugger-%d-printed", i);
+            save_printed(w, dir, name);
+            snprintf(name, sizeof name, "debugger-%d", i);
+            save_tree(w, dir, name);
+            if (i == 2) {   /* the dump alone: in the whole window Wine prints it blank */
+                HWND page = NULL, mv = NULL;
+                while ((page = FindWindowExW(w, page, L"Pmd85DbgPage", NULL)) != NULL)
+                    if (IsWindowVisible(page)) mv = FindWindowExW(page, NULL, L"Pmd85DbgMem", NULL);
+                save_printed(mv, dir, "debugger-memory-view");
+            }
         }
     }
     PostMessageW(main, WM_CLOSE, 0, 0);

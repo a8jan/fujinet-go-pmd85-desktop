@@ -379,8 +379,32 @@ Next
     key, Alt+T and Alt+F9; PMD85_KDE_GRAB=<dir> saves each window as PNG.
   - tools/dev-kde.sh builds and runs it in the KDE 6.11 SDK; CI builds it
     on Arch, as packages (Ubuntu 26.04) and as a flatpak.
-  Open: the debugger (stage 2, from the CoCo app's and the GNOME panels);
-  a real gamepad; then the Windows frontend.
+  Open: a real gamepad.
+- (2026-12-27) KDE debugger (frontends/kde/debugger/DebuggerWindow.cpp):
+  the CoCo app's KDE window with the GNOME window's ten tabs and behaviour
+  (8080 registers and flags, port breakpoints with Exact, the I/O tab and
+  its log, the monitor's symbols, the FujiNet packets dumped as the Becker
+  port does); Alt+F12 and View > Debugger; PMD85_OPEN_DEBUGGER and the
+  GNOME window's environment hooks. debugger_test (offscreen) drives every
+  tab against an 8080 loop in RAM; DBG_TEST_SHOTS=<dir> grabs each tab.
+- (2026-12-28) Windows debugger (frontends/windows/debugger/dbg_window.c):
+  the CoCo app's Win32 window (plain common controls, the disassembly and
+  the memory dump drawn by hand) with the GNOME window's ten tabs, as on
+  KDE; Alt+F12 and View > Debugger; F5 F7 F8 Shift+F8 F9 F12 (and Alt+F12)
+  inside it and in a popped-out tab's window. PMD85_GRAB now also cycles its
+  tabs: each as .bmp (from the screen), a .txt of every visible control's
+  class, rectangle and text, and a WM_PRINT composite (Wine prints only the
+  hand-drawn views; the memory dump alone as debugger-memory-view.bmp).
+  Under Wine: every tab builds and lays out without overlaps; the stepping,
+  the keys and the look are to check on real Windows.
+- (2026-12-28) The debugger's History tab is gone (GNOME, KDE, macOS,
+  Windows): it read the same ring as Trace, and Trace shows all of it at a
+  stop. PMD85_DEBUGGER_TAB=history opens Trace.
+- (2026-12-27) The Controllers window's pad pickers (GNOME, KDE): a pick no
+  longer rebuilds the picker's list from inside its own selection signal
+  (the list is replaced only when the pads change, the resync waits for the
+  next tick). On GNOME, picking a pad instead of Automatic froze the app
+  (an Xbox Series X pad, 2026-12-27); to retest there.
 - (2026-12-22) Windows frontend (frontends/windows, Win32 in C), cross-built
   with MinGW-w64 on Linux and tested under Wine (windows.yml,
   tools/dev-windows.sh); after the CoCo app's frontend:
@@ -398,10 +422,15 @@ Next
     -O3 miscompiling dwtrace.c (-fno-unswitch-loops for GCC < 14);
   - PMD85_GRAB=<folder> saves every window as .bmp (from the screen: no use
     under Wine on Wayland, which cannot read it back).
-  Open: test on real Windows (the look, keys and layouts, AltGr, the arrow
-  legends' font, sharp scaling, gamepads); under Wine FujiNet hangs in its
-  shutdown after the web UI's Restart (drivewire_smoke skips that step on
-  Windows: check it there); the debugger; an installer (NSIS, as CoCo's).
+  Tested on real Windows (2026-12-27): sizes and fonts right at its DPI,
+  the arrow legends drawn, F10 as K9, a lone Alt and AltGr do nothing,
+  Alt+F9 and Alt+T, the Tape window's icons; an Xbox One pad works (stick,
+  D-pad, any action button as fire) once picked by hand.
+  Open: that pad drove nothing on "Automatic", though the picker listed
+  only it (to look into: which joystick it got, the status-bar message);
+  under Wine FujiNet hangs in its shutdown after the web UI's Restart
+  (drivewire_smoke skips that step on Windows: check it there); an
+  installer (NSIS, as CoCo's).
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic

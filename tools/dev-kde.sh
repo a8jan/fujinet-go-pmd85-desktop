@@ -4,7 +4,7 @@
 #
 #   tools/dev-kde.sh sdl     # once: SDL3 into ~/.local/sdl3-kde611
 #   tools/dev-kde.sh build   # configure (first time) + build build-kde/
-#   tools/dev-kde.sh test    # the KDE test, offscreen
+#   tools/dev-kde.sh test    # the KDE and debugger tests, offscreen
 #   tools/dev-kde.sh run     # run the app
 #   tools/dev-kde.sh shell   # a shell in the SDK, same mounts
 #   tools/dev-kde.sh install-desktop   # launcher entry + icons into
@@ -67,7 +67,7 @@ build)
     ;;
 test)
     sdk --command=sh "$SDK" -c "
-        cd '$REPO/build-kde' && QT_QPA_PLATFORM=offscreen ctest --output-on-failure -R '^kde'"
+        cd '$REPO/build-kde' && QT_QPA_PLATFORM=offscreen ctest --output-on-failure -R '^(kde|debugger_kde)$'"
     ;;
 run)
     sdk --socket=wayland --socket=fallback-x11 --share=ipc --share=network \

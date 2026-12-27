@@ -152,7 +152,8 @@ private:
 
     unsigned m_swallow = 0;                /* the key Map took (scan code + 1) */
     unsigned m_padGen = 0;
-    int m_npadsListed = 0;
+    int m_npadsListed = -1;      /* -1: the first sync fills the pickers */
+    QStringList m_padNames;
 };
 
 static QPointer<ControllersWindow> g_ctl;
@@ -444,30 +445,41 @@ void ControllersWindow::key(QKeyEvent *e, bool down)
 
 /* ---- the gamepads under the K20s ------------------------------------------------------- */
 
+/* The pickers from the session's pads. A picker's list is rebuilt only when
+ * the pads themselves changed: a pick changes the selections only (as on
+ * GNOME, where a new list under an open popup can wedge the toolkit). */
 void ControllersWindow::syncPads()
 {
     const int n = qMin(pmd85session_gamepad_count(m_session), MAX_PADS);
+    QStringList names;
+    for (int i = 0; i < n; i++) {
+        char name[96];
+        pmd85session_gamepad_name(m_session, i, name, sizeof name);
+        names << QString::fromUtf8(name);
+    }
+    const bool relist = n != m_npadsListed || names != m_padNames;
     for (int p = 0; p < PMD85_JOYSTICKS; p++) {
         QComboBox *c = m_padPopup[p];
         const QSignalBlocker b(c);
         int selected = 0;
         QString note;
-        c->clear();
-        c->addItem(QStringLiteral("Automatic"));
+        if (relist) {
+            c->clear();
+            c->addItem(QStringLiteral("Automatic"));
+            c->addItems(names);
+        }
         for (int i = 0; i < n; i++) {
-            char name[96];
-            pmd85session_gamepad_name(m_session, i, name, sizeof name);
-            c->addItem(QString::fromUtf8(name));
             if (pmd85session_gamepad_assignment(m_session, i) == p)
                 selected = i + 1;
             if (pmd85session_gamepad_effective_port(m_session, i) == p && note.isEmpty())
-                note = QStringLiteral("Driven by %1").arg(QString::fromUtf8(name));
+                note = QStringLiteral("Driven by %1").arg(names[i]);
         }
-        c->setCurrentIndex(selected);
+        if (c->currentIndex() != selected) c->setCurrentIndex(selected);
         m_padNote[p]->setText(!note.isEmpty() ? note
                               : n ? QStringLiteral("No gamepad on it") : QStringLiteral("No gamepad connected"));
     }
     m_npadsListed = n;
+    m_padNames = names;
     m_padGen = pmd85session_gamepad_generation(m_session);
 }
 
@@ -481,7 +493,8 @@ void ControllersWindow::padChosen(int port, int sel)
     } else if (sel - 1 < m_npadsListed) {
         pmd85session_gamepad_assign(m_session, sel - 1, port);
     }
-    syncPads();
+    /* the other picker follows once this one's popup is done with the pick */
+    QTimer::singleShot(0, this, [this] { syncPads(); });
 }
 
 /* ---- the frame timer ------------------------------------------------------------------- */

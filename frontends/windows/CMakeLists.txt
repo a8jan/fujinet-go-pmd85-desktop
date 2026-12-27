@@ -26,6 +26,7 @@ add_executable(fujinet-go-pmd85-windows WIN32
   fujilog.c
   devgrab.c
   controllers/controllers_window.c
+  debugger/dbg_window.c
   controllers/art_d2d.cpp
   resource.rc
 )

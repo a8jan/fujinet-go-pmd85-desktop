@@ -33,6 +33,7 @@ set(PMD85_KDE_SOURCES
   TapeWindow.cpp
   controllers/ArtPainter.cpp
   controllers/ControllersWindow.cpp
+  debugger/DebuggerWindow.cpp
 )
 
 add_executable(fujinet-go-pmd85-kde main.cpp ${PMD85_KDE_SOURCES})
@@ -61,7 +62,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${KDE_APP_ID}.metainfo.xml
 
 # The windows on the offscreen platform against a running session: the
 # Controllers window's painter and hits, the Tape window, the Preferences
-# dialog, and the main window's keys.
+# dialog, and the main window's keys; and the Debugger window.
 find_package(Qt6 COMPONENTS Test QUIET)
 if(Qt6Test_FOUND)
   add_executable(kde_test kde_test.cpp ${PMD85_KDE_SOURCES})
@@ -75,6 +76,22 @@ if(Qt6Test_FOUND)
   target_compile_definitions(kde_test PRIVATE PMD85_APP_ID="${KDE_APP_ID}")
   add_test(NAME kde COMMAND kde_test)
   set_tests_properties(kde PROPERTIES
+                       ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+                       SKIP_RETURN_CODE 77)
+
+  # The Debugger window (and Alt+F12 from the main window) against a running
+  # session whose RAM holds a hand-assembled 8080 loop.
+  add_executable(debugger_test debugger_test.cpp ${PMD85_KDE_SOURCES})
+  target_link_libraries(debugger_test PRIVATE pmd85session Qt6::Widgets
+                        Qt6::GuiPrivate Qt6::Test)
+  qt_add_shaders(debugger_test "display_shaders_dbg"
+    PREFIX "/"
+    FILES shaders/display.vert shaders/display.frag)
+  target_include_directories(debugger_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_compile_options(debugger_test PRIVATE -Wall -Wextra)
+  target_compile_definitions(debugger_test PRIVATE PMD85_APP_ID="${KDE_APP_ID}")
+  add_test(NAME debugger_kde COMMAND debugger_test)
+  set_tests_properties(debugger_kde PROPERTIES
                        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                        SKIP_RETURN_CODE 77)
 endif()

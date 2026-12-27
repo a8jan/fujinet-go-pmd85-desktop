@@ -14,10 +14,10 @@
  *   4 Watches          addresses, symbols and ranges with their live values
  *   5 I/O              the memory map, the 8255s, the 8253, the 8251, the
  *                      modules and the Becker link; the I/O log beside it
- *   6 Trace            the instruction ring, live while the machine runs
- *   7 History          the same ring, read when the machine stops
- *   8 Symbols          every known symbol (the monitor's, and loaded ones)
- *   9 FujiNet          every DriveWire packet, with the Becker port's state
+ *   6 Trace            the instruction ring: live while the machine runs, all
+ *                      of it (as recorded) at a stop
+ *   7 Symbols          every known symbol (the monitor's, and loaded ones)
+ *   8 FujiNet          every DriveWire packet, with the Becker port's state
  * The registers (PC SP A F BC DE HL, the flags S Z AC P CY) sit under the
  * tabs on every tab and are editable while the machine is stopped. Any tab
  * can be popped out into a window of its own (Pop Out, then Dock; closing
@@ -63,9 +63,9 @@
 #define MEM_PAGE (MEM_ROWS * 16)
 #define POKE_MAX 64
 #define TRACE_MAX 512
-#define HIST_SHOWN 2000   /* lines on a Trace or History page */
+#define HIST_SHOWN 2000   /* lines on the Trace page */
 #define HIST_READ 65536   /* the ring */
-#define NTABS 10
+#define NTABS 9
 #define NREGS 7          /* the registers shown: PC SP A F BC DE HL */
 #define NFLAGS 5
 #define IOLOG_READ 4096
@@ -165,13 +165,13 @@ typedef struct {
     GString *sym_sig;         /* what the list shows, to skip a needless rebuild */
 
     /* trace (0) and history (1): the same ring, two views */
-    GtkToggleButton *h_rec[2];
-    GtkDropDown *h_filter[2];
-    GtkEntry *h_range[2];
-    GtkLabel *h_note[2];
-    GtkTextView *h_text[2];
-    uint64_t h_sig[2];        /* what each page last drew; ~0 forces a redraw */
-    gboolean h_sync;          /* the Record toggles are being set from the engine */
+    GtkToggleButton *h_rec;
+    GtkDropDown *h_filter;
+    GtkEntry *h_range;
+    GtkLabel *h_note;
+    GtkTextView *h_text;
+    uint64_t h_sig;           /* what the page last drew; ~0 forces a redraw */
+    gboolean h_sync;          /* the Record toggle is being set from the engine */
     int trace_ticks;
 
     /* fujinet */
@@ -199,11 +199,11 @@ static const struct { const char *name; unsigned mask; } k_flags[NFLAGS] = {
 
 /* The tabs, in order; PMD85_DEBUGGER_TAB takes a number or the start of a name. */
 static const char *const k_tab_names[NTABS] = {
-    "Console", "Disassembly", "Memory", "Breakpoints", "Watches", "I/O", "Trace", "History",
+    "Console", "Disassembly", "Memory", "Breakpoints", "Watches", "I/O", "Trace",
     "Symbols", "FujiNet",
 };
 enum { TAB_CONSOLE, TAB_DISASM, TAB_MEMORY, TAB_BREAKS, TAB_WATCHES, TAB_IO, TAB_TRACE,
-       TAB_HISTORY, TAB_SYMBOLS, TAB_FUJINET };
+       TAB_SYMBOLS, TAB_FUJINET };
 
 /* The Memory tab's drop-down, and the engine's spaces behind it. */
 static const char *const k_space_labels[3] = { "CPU", "PHYS", NULL };
@@ -1259,17 +1259,15 @@ static void on_wt_add(GtkWidget *wgt, gpointer user_data)
     refresh_now(state);
 }
 
-/* ---- trace and history -------------------------------------------------------- */
+/* ---- trace -------------------------------------------------------------------- */
 
-/* Both tabs read the one ring. Trace (0) follows it while the machine runs;
- * History (1) is read once the machine has stopped. The newest HIST_SHOWN
- * matches are shown, oldest first. */
-static void refresh_hist(DbgWin *state, int idx, gboolean force)
+/* The engine's instruction ring: followed while the machine runs, and read
+ * whole at a stop. The newest HIST_SHOWN matches are shown, oldest first. */
+static void refresh_trace(DbgWin *state, gboolean force)
 {
     static pmd85debug_trace_entry buf[HIST_READ];
     static int hit[HIST_SHOWN];
     const gboolean recording = pmd85debug_trace_enabled(state->dbg) != 0;
-    const gboolean stopped = pmd85debug_is_paused(state->dbg) != 0;
     const int count = pmd85debug_trace_count(state->dbg);
     uint32_t first = 0, last = 0xFFFF;
     int filter = PMD85DEBUG_TRACE_ALL, entry_count, index, shown = 0, matched = 0;
@@ -1278,35 +1276,29 @@ static void refresh_hist(DbgWin *state, int idx, gboolean force)
     char note[200];
     GString *text;
 
-    state->h_sync = TRUE;       /* the Record toggles follow the engine */
-    gtk_toggle_button_set_active(state->h_rec[0], recording);
-    gtk_toggle_button_set_active(state->h_rec[1], recording);
+    state->h_sync = TRUE;       /* the Record toggle follows the engine */
+    gtk_toggle_button_set_active(state->h_rec, recording);
     state->h_sync = FALSE;
 
-    if (idx == 1 && !stopped) {
-        gtk_label_set_text(state->h_note[1], "Stop the machine to read its history.");
-        state->h_sig[1] = ~(uint64_t)0;
-        return;
-    }
     memset(&newest, 0, sizeof newest);
     pmd85debug_trace_read(state->dbg, &newest, 1);
     sig = ((uint64_t)count << 40) ^ newest.tstates ^ (recording ? 1 : 0);
-    if (!force && sig == state->h_sig[idx]) return;
+    if (!force && sig == state->h_sig) return;
 
-    switch (gtk_drop_down_get_selected(state->h_filter[idx])) {
+    switch (gtk_drop_down_get_selected(state->h_filter)) {
     case 1: filter = PMD85DEBUG_TRACE_BRANCHES; break;
     case 3: filter = PMD85DEBUG_TRACE_IO; break;
     case 2:
         if (!pmd85sym_parse_range(state->dbg, PMD85DEBUG_SPACE_CPU,
-                                 gtk_editable_get_text(GTK_EDITABLE(state->h_range[idx])), &first, &last)) {
-            gtk_label_set_text(state->h_note[idx], "Type a range: 8000-8FFF, a symbol, symbol..symbol");
+                                 gtk_editable_get_text(GTK_EDITABLE(state->h_range)), &first, &last)) {
+            gtk_label_set_text(state->h_note, "Type a range: 8000-8FFF, a symbol, symbol..symbol");
             return;
         }
         filter = PMD85DEBUG_TRACE_RANGE;
         break;
     default: break;
     }
-    state->h_sig[idx] = sig;
+    state->h_sig = sig;
     entry_count = pmd85debug_trace_read(state->dbg, buf, filter == PMD85DEBUG_TRACE_ALL ? HIST_SHOWN : HIST_READ);
     for (index = 0; index < entry_count; index++)             /* newest first: take the newest matches */
         if (pmd85debug_trace_match(&buf[index], filter, (uint16_t)first, (uint16_t)last)) {
@@ -1325,12 +1317,12 @@ static void refresh_hist(DbgWin *state, int idx, gboolean force)
         g_string_append(text, line);
         g_string_append_c(text, '\n');
     }
-    set_text_at(state->h_text[idx], text->str, TRUE);
+    set_text_at(state->h_text, text->str, TRUE);
     g_string_free(text, TRUE);
     g_snprintf(note, sizeof note, "%s, %d instruction%s%s", recording ? "recording" : "recording off",
                count, count == 1 ? "" : "s",
                matched > shown ? ", newest 2000 shown" : "");
-    gtk_label_set_text(state->h_note[idx], note);
+    gtk_label_set_text(state->h_note, note);
 }
 
 static void refresh_status(DbgWin *state)
@@ -1365,8 +1357,7 @@ static void refresh_tab(DbgWin *state, int tab)
     case TAB_WATCHES: refresh_watches(state); break;
     case TAB_IO: refresh_io(state); refresh_iolog(state, FALSE); break;
     case TAB_SYMBOLS: refresh_symbols(state); break;
-    case TAB_TRACE: refresh_hist(state, 0, FALSE); break;
-    case TAB_HISTORY: refresh_hist(state, 1, FALSE); break;
+    case TAB_TRACE: refresh_trace(state, FALSE); break;
     case TAB_FUJINET: refresh_fujinet(state, FALSE); break;
     default: break;
     }
@@ -1413,17 +1404,14 @@ static void install_css(void)
 }
 
 /* A new stop brings every view to the current spot: the disassembly to the PC
- * (done by the caller), the dump back to its top row, and the trace and
- * history to their newest line (they redraw and follow their end). */
+ * (done by the caller), the dump back to its top row, and the trace to its
+ * newest line (it redraws and follows its end). */
 static void recentre_views(DbgWin *state)
 {
     GtkAdjustment *adj = vadj(state->mem_view);
-    int index;
     if (adj) gtk_adjustment_set_value(adj, 0);
-    for (index = 0; index < 2; index++) {
-        state->h_sig[index] = ~(uint64_t)0;
-        g_object_set_data(G_OBJECT(state->h_text[index]), "follow", GINT_TO_POINTER(1));
-    }
+    state->h_sig = ~(uint64_t)0;
+    g_object_set_data(G_OBJECT(state->h_text), "follow", GINT_TO_POINTER(1));
     refresh_now(state);
 }
 
@@ -1458,7 +1446,7 @@ static gboolean tick_refresh(gpointer user_data)
         refresh_iolog(state, FALSE);
     if (!stopped && tab_visible(state, TAB_TRACE) && ++state->trace_ticks >= 4) {
         state->trace_ticks = 0;     /* the trace follows the ring while the machine runs */
-        refresh_hist(state, 0, FALSE);
+        refresh_trace(state, FALSE);
     }
     if (gen != state->seen_generation || stopped != state->was_stopped) {
         state->running_ticks = 0;
@@ -2090,7 +2078,7 @@ static void on_syntax(GObject *object, GParamSpec *pspec, gpointer user_data)
     (void)pspec;
     if (state->closing) return;
     pmd85debug_set_syntax(state->dbg, (i8080_syntax)gtk_drop_down_get_selected(GTK_DROP_DOWN(object)));
-    state->h_sig[0] = state->h_sig[1] = ~(uint64_t)0;
+    state->h_sig = ~(uint64_t)0;
     state->io_sig = ~(uint64_t)0;
     state->bp_sig_reset = TRUE;
     refresh_now(state);
@@ -2102,7 +2090,7 @@ static void on_hexstyle(GObject *object, GParamSpec *pspec, gpointer user_data)
     (void)pspec;
     if (state->closing) return;
     pmd85debug_set_hex_style(state->dbg, (i8080_hex)gtk_drop_down_get_selected(GTK_DROP_DOWN(object)));
-    state->h_sig[0] = state->h_sig[1] = ~(uint64_t)0;
+    state->h_sig = ~(uint64_t)0;
     state->io_sig = ~(uint64_t)0;
     state->bp_sig_reset = TRUE;
     if (state->sym_sig) { g_string_free(state->sym_sig, TRUE); state->sym_sig = NULL; }
@@ -2136,13 +2124,13 @@ static void on_switch_page(GtkNotebook *notebook, GtkWidget *page, guint num, gp
     }
 }
 
-/* Record on either page is the one recorder. */
+/* Record: the engine's one recorder. */
 static void on_hist_rec(GtkToggleButton *button, gpointer user_data)
 {
     DbgWin *state = user_data;
     if (state->h_sync) return;
     pmd85debug_trace_enable(state->dbg, gtk_toggle_button_get_active(button));
-    state->h_sig[0] = state->h_sig[1] = ~(uint64_t)0;
+    state->h_sig = ~(uint64_t)0;
     refresh_now(state);
 }
 
@@ -2151,7 +2139,7 @@ static void on_hist_clear(GtkButton *button, gpointer user_data)
     DbgWin *state = user_data;
     (void)button;
     pmd85debug_trace_clear(state->dbg);
-    state->h_sig[0] = state->h_sig[1] = ~(uint64_t)0;
+    state->h_sig = ~(uint64_t)0;
     refresh_now(state);
 }
 
@@ -2159,7 +2147,7 @@ static void on_hist_changed(GObject *object, GParamSpec *pspec, gpointer user_da
 {
     DbgWin *state = user_data;
     (void)object; (void)pspec;
-    state->h_sig[0] = state->h_sig[1] = ~(uint64_t)0;
+    state->h_sig = ~(uint64_t)0;
     refresh_now(state);
 }
 
@@ -2781,39 +2769,39 @@ static GtkWidget *build_symbols(DbgWin *state)
     return padded(box);
 }
 
-/* Trace (idx 0) and History (idx 1): the same controls over the one ring. */
-static GtkWidget *build_hist(DbgWin *state, int idx)
+/* Trace: Record, a filter, Clear, and the ring. */
+static GtkWidget *build_trace(DbgWin *state)
 {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    GtkWidget *scroll = mono_view(&state->h_text[idx], FALSE);
+    GtkWidget *scroll = mono_view(&state->h_text, FALSE);
     GtkWidget *clear = gtk_button_new_with_label("Clear");
     static const char *const filters[] = { "All instructions", "Branches only", "In range",
                                            "IN/OUT only", NULL };
 
-    state->h_rec[idx] = GTK_TOGGLE_BUTTON(gtk_toggle_button_new_with_label("Record"));
-    gtk_widget_add_css_class(GTK_WIDGET(state->h_rec[idx]), "pmd85dbg-toggle");
-    gtk_widget_set_tooltip_text(GTK_WIDGET(state->h_rec[idx]),
+    state->h_rec = GTK_TOGGLE_BUTTON(gtk_toggle_button_new_with_label("Record"));
+    gtk_widget_add_css_class(GTK_WIDGET(state->h_rec), "pmd85dbg-toggle");
+    gtk_widget_set_tooltip_text(GTK_WIDGET(state->h_rec),
                                 "Record every instruction the CPU runs (the machine runs slower)");
-    g_signal_connect(state->h_rec[idx], "toggled", G_CALLBACK(on_hist_rec), state);
-    state->h_filter[idx] = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(filters));
-    g_signal_connect(state->h_filter[idx], "notify::selected", G_CALLBACK(on_hist_changed), state);
-    state->h_range[idx] = GTK_ENTRY(gtk_entry_new());
-    gtk_entry_set_placeholder_text(state->h_range[idx], "range: 8000-8FFF or a symbol");
-    g_signal_connect(state->h_range[idx], "activate", G_CALLBACK(on_hist_activate), state);
+    g_signal_connect(state->h_rec, "toggled", G_CALLBACK(on_hist_rec), state);
+    state->h_filter = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(filters));
+    g_signal_connect(state->h_filter, "notify::selected", G_CALLBACK(on_hist_changed), state);
+    state->h_range = GTK_ENTRY(gtk_entry_new());
+    gtk_entry_set_placeholder_text(state->h_range, "range: 8000-8FFF or a symbol");
+    g_signal_connect(state->h_range, "activate", G_CALLBACK(on_hist_activate), state);
     g_signal_connect(clear, "clicked", G_CALLBACK(on_hist_clear), state);
-    state->h_note[idx] = GTK_LABEL(gtk_label_new(""));
-    gtk_widget_add_css_class(GTK_WIDGET(state->h_note[idx]), "dim-label");
-    gtk_widget_set_hexpand(GTK_WIDGET(state->h_note[idx]), TRUE);
-    gtk_label_set_xalign(state->h_note[idx], 1.0f);
-    make_log(state->h_text[idx]);
-    state->h_sig[idx] = ~(uint64_t)0;
+    state->h_note = GTK_LABEL(gtk_label_new(""));
+    gtk_widget_add_css_class(GTK_WIDGET(state->h_note), "dim-label");
+    gtk_widget_set_hexpand(GTK_WIDGET(state->h_note), TRUE);
+    gtk_label_set_xalign(state->h_note, 1.0f);
+    make_log(state->h_text);
+    state->h_sig = ~(uint64_t)0;
 
-    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(state->h_rec[idx]));
-    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(state->h_filter[idx]));
-    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(state->h_range[idx]));
+    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(state->h_rec));
+    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(state->h_filter));
+    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(state->h_range));
     gtk_box_append(GTK_BOX(bar), clear);
-    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(state->h_note[idx]));
+    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(state->h_note));
     gtk_box_append(GTK_BOX(box), bar);
     gtk_box_append(GTK_BOX(box), scroll);
     return padded(box);
@@ -2903,7 +2891,7 @@ static int tab_from_env(const char *var)
     static const struct { const char *name; int tab; } aliases[] = {
         { "cpu", TAB_DISASM }, { "disasm", TAB_DISASM }, { "io", TAB_IO }, { "iolog", TAB_IO },
         { "breaks", TAB_BREAKS }, { "mem", TAB_MEMORY },
-        { "regs", TAB_CONSOLE },
+        { "regs", TAB_CONSOLE }, { "history", TAB_TRACE },
     };
     const char *tab = g_getenv(var);
     char *end;
@@ -2976,8 +2964,7 @@ void pmd85_debugger_show(GtkWindow *parent, pmd85session *session)
     state->pages[TAB_BREAKS] = build_breaks(state);
     state->pages[TAB_WATCHES] = build_watches(state);
     state->pages[TAB_IO] = build_io(state);
-    state->pages[TAB_TRACE] = build_hist(state, 0);
-    state->pages[TAB_HISTORY] = build_hist(state, 1);
+    state->pages[TAB_TRACE] = build_trace(state);
     state->pages[TAB_SYMBOLS] = build_symbols(state);
     state->pages[TAB_FUJINET] = build_fujinet(state);
     for (index = 0; index < NTABS; index++) {
