@@ -397,6 +397,16 @@ Next
   hand-drawn views; the memory dump alone as debugger-memory-view.bmp).
   Under Wine: every tab builds and lays out without overlaps; the stepping,
   the keys and the look are to check on real Windows.
+- (2026-12-28) tools/dev-windows.sh vm-test (tools/windows-vm-test.py): the
+  Windows build's tests on a real Windows machine over SSH
+  (PMD85_WIN_VM=user@host, PMD85_WIN_VM_KEY), the files they name mirrored
+  at the same paths under C:\. On a Windows 11 Home VM: 18 pass, 2 skip
+  (paste_probe without Python, pmd32 without its CP/M disk). There
+  drivewire_smoke also checks the web UI's Restart (PMD85_TEST_RESTART=1):
+  FujiNet restarts and comes back -- the hang is Wine's, so the step stays
+  skipped under Wine and on CI. debug_test's released-time bound was too
+  tight for a loaded machine (one failure on a first run): now ten frames
+  over what was counted before the release, against the ~20 a leak adds.
 - (2026-12-28) The debugger's History tab is gone (GNOME, KDE, macOS,
   Windows): it read the same ring as Trace, and Trace shows all of it at a
   stop. PMD85_DEBUGGER_TAB=history opens Trace.
@@ -428,9 +438,7 @@ Next
   D-pad, any action button as fire) once picked by hand.
   Open: that pad drove nothing on "Automatic", though the picker listed
   only it (to look into: which joystick it got, the status-bar message);
-  under Wine FujiNet hangs in its shutdown after the web UI's Restart
-  (drivewire_smoke skips that step on Windows: check it there); an
-  installer (NSIS, as CoCo's).
+  an installer (NSIS, as CoCo's).
 - Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
   shim becomes unnecessary.
 - The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic

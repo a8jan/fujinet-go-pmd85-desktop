@@ -13,6 +13,9 @@
 #   tools/dev-windows.sh dpi 144 # Wine's dpi in that prefix (96 = 100 %,
 #                                # 144 = 150 %, 192 = 200 %): Wine does not
 #                                # follow the desktop's scale by itself
+#   tools/dev-windows.sh vm-test [regex]  # the tests on a real Windows
+#                                # machine over SSH (tools/windows-vm-test.py:
+#                                # PMD85_WIN_VM=user@host, PMD85_WIN_VM_KEY)
 #
 # Needs the mingw-w64 packages (the posix thread model: x86_64-w64-mingw32-
 # gcc-posix), Wine, cmake, perl, git and curl. Wine runs in a prefix of its
@@ -72,13 +75,16 @@ package)
     rm -rf "$BUILD/stage"
     echo "$BUILD/portable"
     ;;
+vm-test)
+    exec python3 -I "$REPO/tools/windows-vm-test.py" "$BUILD" "$@"
+    ;;
 dpi)
     dpi=${1:?usage: $0 dpi <96|120|144|192...>}
     wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$dpi" /f >/dev/null
     echo "Wine in $WINEPREFIX now at $dpi dpi"
     ;;
 *)
-    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

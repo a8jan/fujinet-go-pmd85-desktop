@@ -449,8 +449,18 @@ int main(void)
         was = pmd85debug_stop_serial(d);
         pmd85debug_run_frames(d, 1);
         ok("profile: a frame after a release", wait_stop(d, was));
-        total = pmd85debug_profile_read(d, NULL);
-        ok("profile: the released time not counted", total <= 5 * frame_t);
+        {
+            /* The 400 ms released are ~20 frames: counted, they would show as
+             * that many more. Ten frames over leaves room for the frame or
+             * two the machine runs before run_frames takes hold on a loaded
+             * machine (a Windows VM scanning freshly copied programs). */
+            const uint64_t before = total, limit = before + 10 * frame_t;
+            total = pmd85debug_profile_read(d, NULL);
+            if (total > limit)
+                fprintf(stderr, "profile: %llu T-states after the release (%llu before it), at most %llu\n",
+                        (unsigned long long)total, (unsigned long long)before, (unsigned long long)limit);
+            ok("profile: the released time not counted", total <= limit);
+        }
         pmd85debug_profile_enable(d, 0);
         pmd85debug_profile_clear(d);
     }

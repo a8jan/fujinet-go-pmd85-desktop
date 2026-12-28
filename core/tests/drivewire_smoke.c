@@ -190,8 +190,12 @@ int main(void)
      * Not on Windows yet: under Wine the runtime hangs in its shutdown
      * handler after the Restart (TODO: check on real Windows). */
 #if defined(_WIN32)
-    printf("drivewire_smoke: the web UI's Restart not checked on Windows\n");
-#else
+    /* under Wine FujiNet hangs in its shutdown after the Restart: checked on
+     * real Windows only, when asked (tools/dev-windows.sh vm-test asks) */
+    if (!getenv("PMD85_TEST_RESTART"))
+        printf("drivewire_smoke: the web UI's Restart not checked (PMD85_TEST_RESTART=1 checks it)\n");
+    else
+#endif
     {
         int relinked = 0, seen = 0;
         static char log[64 * 1024];
@@ -210,7 +214,6 @@ int main(void)
         CHECK(relinked, "FujiNet / the Becker link / the web UI not back after the restart");
         CHECK(pmd85session_is_running(s), "the PMD stopped with FujiNet");
     }
-#endif
 
     pmd85session_free(s);
     test_rmtree(dir);

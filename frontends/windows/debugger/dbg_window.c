@@ -2543,6 +2543,7 @@ static void build_controls(debugger *d)
     int idx;
 
     d->tabs = child(d, "SysTabControl32", "", WS_VISIBLE | WS_CLIPSIBLINGS | WS_TABSTOP, IDC_TABS, d->ui);
+    SendMessageA(d->tabs, TCM_SETMINTABWIDTH, 0, S(d, 24));   /* "I/O" no wider than its text */
     memset(&item, 0, sizeof item);
     item.mask = TCIF_TEXT;
     for (idx = 0; idx < TAB_COUNT; idx++) {
@@ -3055,7 +3056,7 @@ static void layout(debugger *d)
         x = S(d, 8);
         w = text_w(d, d->ui, "Break at") + S(d, 6);
         place(d->break_at_label, x, y + (eh - lh) / 2, w, lh);
-        x += w;
+        x += w + S(d, 6);
         place(d->break_at, x, y, S(d, 130), eh);
         x += S(d, 130) + S(d, 14);
         w = btn_w(d, "Symbols...");
@@ -3066,12 +3067,12 @@ static void layout(debugger *d)
         x += w + S(d, 18);
         w = text_w(d, d->ui, "Mnemonics") + S(d, 6);
         place(d->syntax_label, x, y + (eh - lh) / 2, w, lh);
-        x += w;
+        x += w + S(d, 6);
         place(d->syntax, x, y, S(d, 100), S(d, 120));
         x += S(d, 100) + S(d, 12);
         w = text_w(d, d->ui, "Hex") + S(d, 6);
         place(d->hex_label, x, y + (eh - lh) / 2, w, lh);
-        x += w;
+        x += w + S(d, 6);
         place(d->hexstyle, x, y, S(d, 80), S(d, 140));
         w = btn_w(d, "Pop Out");
         place(d->popout_btn, client.right - S(d, 8) - w, y - S(d, 1), w, bh);
