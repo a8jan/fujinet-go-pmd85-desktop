@@ -1,8 +1,407 @@
 FujiNet Go PMD 85 desktop -- rolling notes
 ==========================================
 
-Done (2026-11-16, first pass)
------------------------------
+Open: what is still to do. Upstream: what to report or offer to other
+projects. Done: newest first, then the undated work of November and early
+December, then the first pass. Releases at the end.
+
+Open
+----
+- To retest on real hardware:
+  - Windows: an Xbox One pad drove nothing on "Automatic", though the
+    picker listed only it; picked by hand it works (2026-12-27). To look
+    into: which joystick it got, the status-bar message.
+  - macOS: a real gamepad (the Controllers window's pickers, Map with pad
+    buttons). GNOME: Map with pad buttons.
+  - Windows debugger: the stepping, breakpoints, Poke and Find, the I/O
+    log, Pop Out / Dock, Alt+F12 (the layout is checked on Windows 11).
+  - KDE: the status text no longer lies under a toast at start (a gamepad
+    connect toast); the status text hides while a message shows.
+- Module start hints (pmd85session_module_hint, toasted on a model change):
+  the 85-1 (JOB 000001100000) and 85-3 (JUMP FFF0, or the 85-2
+  compatibility switch, which auto-runs it) are confirmed, the 85-2 and 2A
+  boot it by themselves; the Alfas get a generic line -- find their command.
+- Debugger window, after use: a Video tab (VRAM, the attribute bits, the
+  colour profile); a Profile tab (the profiler's report, live, with clear;
+  the engine and the console have it); a help page; per-tab polish found
+  while using it.
+- Debugger symbols: the 85-1 and 85-2 monitors have tables (2A uses the
+  85-2's); the 85-3 (E000h), Mato, Alfa and Consul monitors have none --
+  add when a commented listing turns up (tools/gpmd85/extract-monitor-
+  symbols.py takes the listings; regenerate with it).
+- Tape: a "Play" that also types the load command (MGLD nn on the monitor,
+  LOAD in BASIC -- needs to know which is running).
+- PMD 32: the SD-card extensions (sdRoot, images.cfg geometries,
+  extraCommands) in Preferences; a new blank disk.
+- Drag and drop: tapes and disks on the window (macOS first); a text drop
+  as paste.
+- Gamepads: a pad button -> a PMD key (the Atari app's Input page).
+- Keyboard options apply by cold restart; make exchZY/numpad live.
+- Windows: an installer (NSIS, as CoCo's).
+- CI: a universal macOS build.
+- The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic
+  (Atari-flavoured) host list ships -- same as the CoCo app. Consider a PMD
+  default host list (and fix the same lookup in the CoCo app's script).
+
+Upstream
+--------
+- fujinet-firmware: the DriveWire bus's shutdown() leaving the BoIP
+  listener open, and setup() not lowering shuttingDown, affect any
+  in-process restart; worth a PR with the Atari app's SIO equivalents. Also
+  its shutdown() not shutting the devices down (a TODO there): the Fuji
+  device's hostMounted[] outlived the run, so MOUNT HOST of a host CONFIG
+  had browsed answered "mounted" without mounting (error 144 on OPEN
+  DIRECTORY). The wrapper calls fujiDevice::shutdown() for now.
+- fujinet-firmware: systemBus::shutdown() with an N: device whose TCP
+  socket is open crashes in ~NetworkProtocol (SIGSEGV, the fujinet-svc
+  thread; seen quitting with FujiBlast connected). The app's quit and
+  FujiNet restart can hit it too; pmd85-headless ends with _exit for it.
+- GPMD85Emulator: offer an SDL-free machine build option, so the shim
+  becomes unnecessary.
+- The family's display widget (Thomas Cherryhomes; fujinet-go-coco/adam/
+  apple2/atari800-desktop share frontends/gnome/display.c): tell its author
+  about the sharp filter here: integer CPU prescale + linear remainder,
+  rect snapped to device pixels (fractional scaling incl.). Verified on
+  COSMIC at 130%.
+- fujinet-go-coco-desktop: its embedded WebKit web UI lacks the apple2/adam
+  fix of 2026-07-28 ("create" -> system browser), so the Google Drive /
+  OneDrive Authorize buttons do nothing there; the Atari 800 app and this
+  one open the web UI in the browser instead. Its log/web windows also
+  skip gtk_window_set_application (not grouped with the main window).
+
+Done
+----
+- (2026-12-30) Windows Controllers window: the right button pressed while
+  the left one holds a stick fires and keeps the stick over. The second
+  press took the mouse capture again, and the WM_CAPTURECHANGED that sends
+  let go of both buttons (found on Windows 11, fix tried there: fine).
+- (2026-12-28) The debugger's History tab is gone (GNOME, KDE, macOS,
+  Windows): it read the same ring as Trace, and Trace shows all of it at a
+  stop. PMD85_DEBUGGER_TAB=history opens Trace.
+- (2026-12-28) tools/dev-windows.sh vm-test (tools/windows-vm-test.py): the
+  Windows build's tests on a real Windows machine over SSH
+  (PMD85_WIN_VM=user@host, PMD85_WIN_VM_KEY), the files they name mirrored
+  at the same paths under C:\. On a Windows 11 Home VM: 18 pass, 2 skip
+  (paste_probe without Python, pmd32 without its CP/M disk). There
+  drivewire_smoke also checks the web UI's Restart (PMD85_TEST_RESTART=1):
+  FujiNet restarts and comes back -- the hang is Wine's, so the step stays
+  skipped under Wine and on CI. debug_test's released-time bound was too
+  tight for a loaded machine (one failure on a first run): now ten frames
+  over what was counted before the release, against the ~20 a leak adds.
+- (2026-12-28) Windows debugger (frontends/windows/debugger/dbg_window.c):
+  the CoCo app's Win32 window (plain common controls, the disassembly and
+  the memory dump drawn by hand) with the GNOME window's tabs, as on KDE;
+  Alt+F12 and View > Debugger; F5 F7 F8 Shift+F8 F9 F12 (and Alt+F12)
+  inside it and in a popped-out tab's window. PMD85_GRAB now also cycles its
+  tabs: each as .bmp (from the screen), a .txt of every visible control's
+  class, rectangle and text, and a WM_PRINT composite (Wine prints only the
+  hand-drawn views; the memory dump alone as debugger-memory-view.bmp).
+  Under Wine: every tab builds and lays out without overlaps. On Windows 11
+  (the VM): every tab draws right; the toolbar's caption gaps and the I/O
+  tab's width fixed there.
+- (2026-12-27) KDE debugger (frontends/kde/debugger/DebuggerWindow.cpp):
+  the CoCo app's KDE window with the GNOME window's tabs and behaviour
+  (8080 registers and flags, port breakpoints with Exact, the I/O tab and
+  its log, the monitor's symbols, the FujiNet packets dumped as the Becker
+  port does); Alt+F12 and View > Debugger; PMD85_OPEN_DEBUGGER and the
+  GNOME window's environment hooks. debugger_test (offscreen) drives every
+  tab against an 8080 loop in RAM; DBG_TEST_SHOTS=<dir> grabs each tab.
+- (2026-12-27) The Controllers window's pad pickers (GNOME, KDE): a pick no
+  longer rebuilds the picker's list from inside its own selection signal
+  (the list is replaced only when the pads change, the resync waits for the
+  next tick). On GNOME, picking a pad instead of Automatic froze the app
+  (an Xbox Series X pad, 2026-12-27). Retested on GNOME and KDE: fine; that
+  pad also works on "Automatic" on GNOME.
+- (2026-12-22) Windows frontend (frontends/windows, Win32 in C), cross-built
+  with MinGW-w64 on Linux and tested under Wine (windows.yml,
+  tools/dev-windows.sh); after the CoCo app's frontend:
+  - the menus and Alt hotkeys as GNOME's; F10 and a lone Alt stay the PMD's
+    (SC_KEYMENU refused but Alt+Space; Alt+F4 closes); AltGr is no hotkey;
+  - the Direct3D 11 display (GDI fallback) with sharp/nearest/smooth in the
+    pixel shader; the Mouse 602; a status bar with the LEDs and the PMD 32
+    light; toasts; key modes and paste (the Windows scan code table);
+  - Preferences (tabs, the five GNOME pages), the Tape window (list view),
+    the FujiNet log, the Controllers window (Direct2D + DirectWrite paint the
+    core's list: controllers/art_d2d.cpp);
+  - core: Winsock first in pmd85_becker.cpp (GPMD85's BYTE/WORD/DWORD
+    macros), pmd85-headless and the socket tests on Winsock, a cross build's
+    FujiNet in <build>/fujinet-work (it empties its output folder), GCC 13
+    -O3 miscompiling dwtrace.c (-fno-unswitch-loops for GCC < 14);
+  - PMD85_GRAB=<folder> saves every window as .bmp (from the screen: no use
+    under Wine on Wayland, which cannot read it back).
+  Tested on real Windows (2026-12-27): sizes and fonts right at its DPI,
+  the arrow legends drawn, F10 as K9, a lone Alt and AltGr do nothing,
+  Alt+F9 and Alt+T, the Tape window's icons; an Xbox One pad works (stick,
+  D-pad, any action button as fire) once picked by hand ("Automatic" is
+  under Open).
+- (2026-12-22) KDE frontend (frontends/kde, Qt6 Widgets, no KDE Frameworks),
+  ported from the CoCo app's (shell, QRhi display, settings, log) and the
+  Spectrum app's key forwarding, behaving as the GNOME app:
+  - the menus and the Alt hotkeys (shown as text in the menus; one key
+    handler, MainWindow::key, for every window); no Alt menu navigation
+    (main.cpp's style), so a lone Alt never takes the keys from the PMD;
+  - the display: sharp bilinear in shaders/display.frag (sharp, nearest,
+    smooth; TV 4:3, square, integer), the software fallback, the Mouse 602;
+    key modes and paste;
+  - Preferences (the five GNOME pages), the Tape window, the FujiNet log,
+    the Controllers window (controllers/ArtPainter paints the core's list);
+  - kde_test (offscreen): the art, mouse fire and stick, a keycap, a host
+    key, Alt+T and Alt+F9; PMD85_KDE_GRAB=<dir> saves each window as PNG.
+  - tools/dev-kde.sh builds and runs it in the KDE 6.11 SDK; CI builds it
+    on Arch, as packages (Ubuntu 26.04) and as a flatpak.
+  A real gamepad works (the pickers, 2026-12-28).
+- (2026-12-20) Controllers window (GNOME Alt+F9, Machine ▸ Controllers;
+  macOS Option+F9, View ▸ Controllers Cmd+J; KDE and Windows since
+  2026-12-22), after the Atari 800 app's:
+  - The art is the core's (pmd85controls.h, core/src/controls.c): a display
+    list in millimetres plus hit tests, so every frontend paints the same
+    picture; core/tools/controls_dump.c + tools/controls/render.py render
+    it to a PNG to check a change without a frontend.
+  - Two Irisa K20s (from photos): the mouse drags the stick, fires (the
+    front of the case too; the right button anywhere, each button holding
+    its own part); a gamepad picker under each.
+  - The PMD 85 keyboard (the 85-1 render's colours on every model): caps
+    from make-key-chars.py --keycaps; lit from the machine's own matrix
+    (SystemPIO::GetKeyState, snapshotted per frame by the host); Shift and
+    STOP latch for the next click; Shift + RST resets (the core decides).
+    The TESLA mark and the "PMD 85" badge are drawn shapes.
+  - Map mode: a host key and a pad button per joystick direction and fire
+    (core/src/bindings.c, setting "bindings", diffs from the defaults).
+    A bound key drives the joystick and never reaches the PMD, in both key
+    modes; unbound pad buttons keep their built-in roles. Keys as a
+    joystick replace the old "Gamepads, later" item.
+  - Tests: controls_test.
+  macOS tested on 14.6 (2026-12-22): fine; Option or Command alone in Map
+  mode now says why in the hint line.
+- (2026-12-19) Ports: DriveWire 11532, web UI 11533, the pair Thomas booked
+  for the PMD in the family's port table (was 65505/64003, the MSX app's).
+  The runtime tree's [BOIP] port is rewritten at start, so existing installs
+  follow; a typed external address is kept as it is.
+- (2026-12-19) Key modes and paste, after fujinet-go-spectrum-desktop:
+  - Keys by position: core/src/hid_keys.c (the Spectrum app's native code
+    -> USB HID tables: evdev, macOS keyCode, Windows scan codes); GNOME and
+    macOS send pmd85session_key_event(usage, keysym, unicode). A release
+    is always the key pressed; GNOME's dead keys and Czech symbols go by
+    position too. The old character-based mapping (input_map.c) stays for
+    pmd85session_key (pmd85-headless --key, tests).
+  - Two modes (Preferences ▸ Keyboard, "key_mode"): Positional (default)
+    and Natural (the typed character on the PMD key that has it, the PMD's
+    Shift as it needs; Alt/Option kept from the machine as the layout's
+    third level; Ctrl/Super by position). core/src/keyboard.c: a slot per
+    held host key, the difference to the machine.
+  - Character table: core/src/pmd_chars_table.h, generated by
+    tools/gpmd85/make-key-chars.py from GPMD85's virtual keyboard legends
+    (gui/KeyboardLayouts.h) and key maps; paste_probe (ctest) types every
+    character through the monitor's KLAV on 1, 2, 2A, 3, Alfa, Alfa 2 and
+    C2717 and reads back what the ROM returned. The Mato's table is the
+    legends alone (no KLAV).
+  - Paste: Alt+V / Edit ▸ Paste, pmd85session_paste, played by the host a
+    tap per few frames (pmd85host_type), 25 frames after EOL; a key stops
+    it, Alt/Command still held delays it. pmd85-headless --paste,
+    --paste-file, --module.
+  - Behaviour change: in Positional mode "Swap Z and Y" means the US
+    keyboard's Y is the PMD's Y (on, the default); a QWERTZ keyboard now
+    wants it off (before, characters made it right either way).
+  Tested on macOS 14.6 (2026-12-19): fine. (A text drop is under Open.)
+- (2026-12-13) macOS: the PMD's ":" key (the PC's ' position) was
+  dead under U.S. International -- PC, where ' is a dead key and AppKit
+  gives its press no characters. KeyForward.m now falls back to the key's
+  position (keyCode -> the US character there) when the characters are
+  empty or beyond ASCII: dead keys (' " ` ~ ^), the composed key after one,
+  a national layout's letters on the digits (Czech ě š č ř ž ý á í é).
+  The digit row always goes by position: Czech has + (ASCII) on the 1 key,
+  which went to the US = key, the PMD's { } (French & " ' ( ! the same).
+  Tested on macOS with U.S. International -- PC and Czech.
+  (Both open items closed by the key modes above.)
+- (2026-12-10) Port 3Eh as on pmd85pico's card (pmd85pico 76f1faf,
+  669e17c; examples/term/README.md there): status bit 0 TX ready (set while
+  the link is up); OUT 3Eh is control -- bit 0 discards the CPU's bytes not
+  sent yet (DBC replies kept), bit 1 what FujiNet sent and the CPU has not
+  read (what is still in the socket too), 00h nothing. fujinet-lib is to
+  discard the input before each DEVICE READY poll, against a reply to a
+  pre-reset request arriving after the reset. A reset now also cancels a
+  ROM push in progress: the next WRITE (or the CLOSE) is NAKed and FujiNet
+  aborts within a round trip. A reset or a discard closes the FujiNet tab's
+  half-finished exchange. becker_test section 4.
+- (2026-12-08) ROM modules pushed by FujiNet (DBC), replacing the
+  pull download (the E2 F8 03 sniffer and READEX of drive 3): upstream
+  moved cartridge ROMs to a push (fujinet-firmware #2490, draft PR #2491).
+  core/pmd85/dbc.{h,c} is the protocol on its own, in C with no emulator
+  deps, for pmd85pico's romload and GPMD85Emulator's BeckerPort to take:
+  frame decode/encode, the stream demux (frames out, DriveWire to the
+  CPU), the OPEN/WRITE/CLOSE/RESET receiver over a staging sink.
+  PmdBecker feeds every received byte through it, queues each ACK/NAK
+  whole in tx (kept out of the DriveWire trace), and FramePoll answers an
+  open push for up to 15 ms a frame. Against the pmd85-dbc-dev FujiNet
+  (BoIP), from DriveWire MOUNT_IMAGE: 32 KB in 17 ms, 512 KB in 77 ms,
+  read back right through the module's 8255, DriveWire fine either side.
+  Tests: dbc_test (vectors from the firmware's encoder, splits, escapes,
+  pass-through, the 50 ms timeout, the receiver's ACK/NAK rules),
+  becker_test (a push over a socket, the module read back via its 8255).
+  Follow-ups, all done:
+  - (2026-12-10) The FUJINET_COMMIT pin moved to master 511dfeebe,
+    the push merged (#2660 BoIP, #2661 PMD 85 ROMs); build script patches
+    unchanged. With the built-in FujiNet, a DriveWire MOUNT_IMAGE of a
+    64 KB .mrm (pmd85-headless, an 8080 program) loads it into the module.
+  - (2026-12-12) fujinet-config.rmm rebuilt: CONFIG 186f965 linked
+    with fujinet-lib c7a507e (#334, its PMD 85 fixes from testing the push:
+    unread Becker data discarded before each DEVICE_READY, so a byte left
+    by a reset mid-push isn't the answer). Loader c294cd9 as before; the
+    968d482 image is in superseded_roms. pmd85pico's
+    examples/romload/romload.rmm is the same image (85bfab78...).
+  - RomMegaModule::LoadRom (upstream, unmodified) fills only the
+    pages a new image covers, so a smaller image left the previous one's
+    later pages selectable. pmd85_mega.h's PmdMegaModule::LoadImage releases
+    them (they read FFh, as on a new module); the host and the push use it.
+  - The debugger's FujiNet tab lists the DBC frames: "← DBC OPEN
+    segment 0, 524288 B → ACK", the WRITEs of a push folded into one entry
+    ("WRITE 1024 blocks, 524288 B"), CLOSE; the dump has the frame IN and
+    the reply OUT (dwtrace_dbc, via pmd85host_set_dbc_trace). The tab's
+    Becker port byte and exchange counts take them in too.
+
+Done, November to early December 2026 (undated)
+- GNOME debugger window, from the CoCo app's window: Console, Disassembly,
+  Memory, Breakpoints (incl. IN/OUT), Watches, I/O (map, chips, I/O log),
+  Trace, Symbols, FujiNet; Intel/Z80 and hex-style selectors.
+  PMD85_OPEN_DEBUGGER=1 opens it at start. (It had a History tab until
+  2026-12-28.)
+- Debugger profiler (pmd85debug_profile_*, console "profile
+  [on|off|clear|n]"): T-states summed by the address that took them (to
+  the next instruction's start), a report by the symbol at or below. (A
+  Profile tab in the windows is under Open.)
+- Debugger and the PMD's mirrored I/O decode: the emulator's port decode is
+  one table (pmd85host_port_devs), read by the port names and the debugger.
+  A port breakpoint stops at every mirror of the register it reaches
+  ("exact" / the Exact checkbox: that number only); the I/O log filter
+  takes a port or range (with mirrors), =port, or a chip/register name, and
+  is a capture filter (pmd85debug_io_log_set_ports: only those ports are
+  recorded, so the keyboard scan does not push a rare one out); the I/O tab
+  and the console's "ports" show the decode table. Port names show while
+  running too. Its hint sits under the filter (no window resize while
+  typing).
+- F12 is K11 on every platform; the debugger is on Alt+F12 (GNOME, KDE,
+  Windows); on macOS Option+F12 in the main window plus View > Debugger on
+  Cmd+D (the Atari app's way).
+- macOS function keys: F11 (K10, which FujiNet CONFIG boots with) is often
+  Mission Control's "Show Desktop", and F11/F12 are media keys unless Fn is
+  held or "Use F1, F2, etc. keys as standard function keys" is on. Said in
+  the Settings keyboard note and in the README.
+- macOS (AppKit) frontend (frontends/macos, from the CoCo app's): the Metal
+  display (with the Sharp scaling in its shader), keyboard (modifiers as
+  the PMD's keys via flagsChanged; the app's keys are Command ones), Mouse
+  602, the menu bar (Model, ROM Module, PMD 32 Disks, Tape, Colors,
+  FujiNet), Settings, the Tape window, the console log. Built only on CI
+  (no Apple toolchain here); tried by hand on macOS 14.6 (arm64), fine.
+  The debugger window (Option+F12 or View > Debugger, Cmd+D): the GNOME
+  one's tabs in the CoCo macOS window's shape. (Drag and drop is under
+  Open.)
+- Tape browser (Machine > Tape > Tape Browser, Alt+T): the tape's blocks
+  with the position and STOP marker; double-click moves the position;
+  context menu: marker, move up/down, delete; Append Tape; auto stop (next
+  file / marker / end); hex/dec. Previous/Next File (menu and browser) step
+  over data blocks to the next header.
+- FujiNet restart in-process, from the Atari app's v0.6.1: between runs the
+  images are unmounted, the hosts reset and the bus's shutdown flag lowered
+  (it made every TNFS request of the next run "succeed" with garbage); TNFS
+  gives up at once while shutting down; a runtime that does not stop is not
+  restarted on top of; the log pipe is close-on-exec. Ours too: the
+  DriveWire bus closes its BoIP listener at shutdown (it stayed open into
+  the next run). fujinet_restart_test lists SD and a local tnfsd
+  ($PMD85_TNFSD) across restarts. The console log window appends (a cursor
+  reader, fujinet_desktop_read_log) and keeps the reader's place.
+- FujiNet CONFIG is fujinet-config.rmm (was fujinet-config-loader.rmm):
+  FujiNetWIFI/fujinet-config (968d482, now 186f965) behind
+  fujinet-config-loader-pmd85 c294cd9 (logo and progress bar). A bundled
+  ROM still exactly as an earlier version shipped it is updated (or, under
+  a retired name, removed) at the next start; superseded_roms in
+  core/src/paths.c lists them, a file the user changed is never touched.
+  Provenance in tools/gpmd85/roms/README.md.
+- Import to SD Card takes ROM modules only (.rmm .mrm): FujiNet serves a
+  PMD nothing else.
+- Hotkeys on Alt, as upstream (Ctrl is STOP, Shift the PMD's): Alt+F
+  fullscreen, Alt+C colors (cycles), Alt+T tape browser, Alt+P tape
+  play/stop, Alt+F5 RESET, Alt+Shift+F5 cold restart.
+- Colors: Black & White (the TV), Green (the same, green monitor), RGBM,
+  ColorACE; Monochrome dropped ("colors" setting; the old "color_profile"
+  carries over). Later split by the Preferences regrouping below.
+- Preferences regrouped (GNOME, macOS): Machine (Peripherals: PMD 32 and
+  the tape), Video, Audio, Input (Keyboard first), FujiNet. The colours
+  split: Colors (the signal: B&W, RGBM, ColorACE; Alt+C) and Monitor (B&W,
+  green, colour; luma for the first two), settings video_signal / monitor
+  (from colors). Audio: Sound on/off live (no session restart), beeper and
+  MIF 85 levels 0-200 %, live, balanced at 100 (the old beeper 50 / MIF 200;
+  settings beeper_level / mif85_level, from beeper_volume / mif85_volume).
+  The migration then drops the old keys (colors, color_profile,
+  beeper_volume, mif85_volume), so settings.ini holds what Preferences shows.
+- Gamepads -> the 4004/482 joysticks (1 on GPIO A, 2 on GPIO B; A is the
+  PMD 32's when it is connected): SDL3 hot-plug thread after the Atari
+  app's v0.7.0 design -- sources merged per joystick (opposite directions
+  cancel), pads take the free joysticks in order or one set by hand and
+  remembered ("pad_assign"); D-pad and left stick ("analog_stick") steer,
+  South/East/shoulders/triggers fire; raw HID joysticks by hat 0, axes 0/1,
+  buttons 0-3. Preferences > Input lists the pads; connect toasts.
+  gamepad_test drives it with SDL virtual pads; joystick_test reads the
+  ports with a PMD program. The flatpaks have --device=all for /dev/input,
+  as tools/dev-gnome.sh run has.
+- Mouse 602 (GPMD85Emulator's, port 8Ch; PIT timer 1 clocks it, timer 0
+  interrupts): Machine > Peripherals switch (85-1..3, Consul 2717); the
+  host pointer over the picture moves it by PMD pixels, its buttons are the
+  mouse's (middle = both, as upstream); leaving the screen and coming back
+  is no move; the host pointer hidden over the picture (Input page).
+  mouse_test reads port 8Ch with a PMD program.
+- PMD 32 disk drive (GPMD85Emulator's Pmd32, drives A-D on GPIO): Machine >
+  PMD 32 Disks (a submenu per drive: Insert Disk..., Eject, Write
+  Protected; "Connect / Disconnect the PMD 32" under a Connected / Not
+  connected title), changed in the running drive without a restart; images
+  and protection in settings (pmd32_a..d, pmd32_wp_a..d), kept across model
+  changes; a floppy light by the LEDs. An 85-3 boots MIKROS (CP/M) from
+  drive A. pmd32_test.
+- GNOME: a key's release lets go of what its press was (by keycode). With
+  Shift held Alt_L is Meta_L, so Shift+Alt+F5 could leave Alt or Meta held
+  in the machine, and GPMD85 blanks the PMD keyboard while either is.
+- The session test waits for machine time (frames), not wall time: a
+  stalled CI host drops frames.
+- pmd85-headless (core/tools/pmd85_headless.c): no window, real time, its
+  own in-process FujiNet on free ports; --load a raw image, scripted
+  --key/--type, --shot (PPM), --cmd (a console command, the machine
+  paused), --profile / --profile-out. Used by FujiBlast's
+  tools/pmd85/arena.py. It ends with _exit, not pmd85session_free (the
+  firmware's shutdown crash, under Upstream).
+- pmd85-headless installed (Linux packages, the flatpak): it uses the
+  source tree's FujiNet runtime when there is one, else the installed one;
+  --help prints the usage. packages.yml runs the installed one against the
+  installed runtime; flatpak.yml checks it is in the flatpak. README
+  section. In the macOS app bundle too (Contents/MacOS), using the bundle's
+  FujiNet runtime; macos.yml signs it before the bundle and runs it against
+  the bundle's runtime.
+- CI: linux.yml (Arch container: GTK 4.16) and macos.yml (hosted macos-15,
+  arm64; static SDL3 and OpenSSL, ad-hoc signed .app zip as an artifact);
+  later windows.yml, flatpak.yml, packages.yml, release.yml.
+- Packaging and docs:
+  - LICENSE, metainfo (templated version) and desktop polish; the GNOME
+    flatpak (build-aux/flatpak) and flatpak.yml on a hosted runner, bundle
+    as an artifact. Tested: boots CONFIG, web UI, sound, MIF, file portal,
+    debugger. tools/dev-gnome.sh uninstall-desktop: removing the dev
+    entry's icons left a stale ~/.local/share icon cache, and the flatpak
+    (same app id) showed a blank icon.
+  - CPack: .deb, .rpm, .tar.gz per frontend (packages.yml: Ubuntu 26.04,
+    static SDL3, the .deb installed and its libraries resolved; the
+    packages need GTK 4.16, so a distro that new).
+  - release.yml: on a v* tag, check-version (the tag is project() VERSION,
+    the metainfo still a template), then packages.yml, flatpak.yml and
+    macos.yml called as they are, and a draft release with the .deb, .rpm,
+    .tar.gz, the flatpak and the macOS arm64 zip (ad hoc signed, not
+    notarized). Run by hand: a dry run, no release. Before tagging: the
+    metainfo release's date and notes.
+  - README.md: install (flatpak, .deb/.rpm need GTK 4.16, macOS
+    unnotarized), using it, keys (the Mac's F11), the debugger, external
+    FujiNet, building (dev-gnome.sh, flatpak, cpack, pmd85-headless),
+    releasing.
+  - Screenshots: data/screenshots/ (CONFIG, the debugger, Preferences; RGB,
+    no metadata), in the metainfo by URL at the release's tag
+    (v@PROJECT_VERSION@) and at the top of the README.
+
+Done, first pass (2026-11-16)
 - Repo skeleton after fujinet-go-adam-desktop/PORTING.md, derived from
   fujinet-go-coco-desktop (same transport direction: FujiNet listens).
 - cmake/Dependencies.cmake: GPMD85Emulator (mborik main 10c6ad7) and
@@ -18,7 +417,7 @@ Done (2026-11-16, first pass)
   reconfigure); pmd85_becker.cpp: Becker port (DriveWire/TCP 3Eh/3Fh) from
   the GPMD85Emulator becker-port WIP: lazy reconnect, non-blocking, a bounded
   reply wait so DriveWire transactions finish within a frame, and the
-  ROM modules FujiNet pushes into the MegaModule (DBC, below).
+  ROM modules FujiNet pushes into the MegaModule (DBC, above).
 - Session (pmd85session.h): FujiNet first + listener wait, 50 Hz wall-clock
   pacing, frame store, settings, paths, embedded firmware (GPMD85Emulator
   rom/ + the FujiNet CONFIG loader module), media import, FujiNet port
@@ -33,7 +432,8 @@ Done (2026-11-16, first pass)
 - GNOME frontend (GTK4/libadwaita, built in the GNOME 51 SDK): display (4:3
   TV default, square, integer), menus (model, ROM module, colours, RESET,
   cold restart, fullscreen, import, FujiNet config/log), preferences, LEDs,
-  link/MegaModule status, embedded FujiNet web UI.
+  link/MegaModule status, embedded FujiNet web UI (later the system
+  browser, below).
 - tools/dev-gnome.sh: sdl/build/run/shell in the GNOME 51 SDK, always with
   the home mount (without it settings and the FujiNet tree are lost).
 - Display: "Sharp" scaling (default; Nearest/Smooth kept), picture snapped
@@ -64,383 +464,15 @@ Done (2026-11-16, first pass)
   Restart FujiNet (FujiNet alone, the PMD keeps running), Import to SD
   Card... (several at once), Open SD Folder.
 
-Next
-----
-- Module start hints (pmd85session_module_hint, toasted on a model change):
-  the 85-1 (JOB 000001100000) and 85-3 (JUMP FFF0, or the 85-2
-  compatibility switch, which auto-runs it) are confirmed, the 85-2 and 2A
-  boot it by themselves; the Alfas get a generic line -- find their command.
-- Debugger window, after use: a Video tab (VRAM, the attribute bits, the
-  colour profile); a help page; per-tab polish found while using it.
-- Debugger symbols: the 85-1 and 85-2 monitors have tables (2A uses the
-  85-2's); the 85-3 (E000h), Mato, Alfa and Consul monitors have none --
-  add when a commented listing turns up (tools/gpmd85/extract-monitor-
-  symbols.py takes the listings; regenerate with it).
-- (done) GNOME debugger window: F12 / menu, from the CoCo app's window:
-  Console, Disassembly, Memory, Breakpoints (incl. IN/OUT), Watches, I/O
-  (map, chips, I/O log), Trace, History, Symbols, FujiNet; Intel/Z80 and
-  hex-style selectors. PMD85_OPEN_DEBUGGER=1 opens it at start.
-- (done) Tape browser (Machine > Tape > Tape Browser, Alt+T): the
-  tape's blocks with the position and STOP marker; double-click moves the
-  position; context menu: marker, move up/down, delete; Append Tape; auto
-  stop (next file / marker / end); hex/dec. Previous/Next File (menu and
-  browser) step over data blocks to the next header.
-- (done) FujiNet restart in-process, from the Atari app's v0.6.1: between
-  runs the images are unmounted, the hosts reset and the bus's shutdown
-  flag lowered (it made every TNFS request of the next run "succeed" with
-  garbage); TNFS gives up at once while shutting down; a runtime that does
-  not stop is not restarted on top of; the log pipe is close-on-exec. Ours
-  too: the DriveWire bus closes its BoIP listener at shutdown (it stayed
-  open into the next run). fujinet_restart_test lists SD and a local tnfsd
-  ($PMD85_TNFSD) across restarts. The console log window appends (a cursor
-  reader, fujinet_desktop_read_log) and keeps the reader's place.
-- Upstream (fujinet-firmware): the DriveWire bus's shutdown() leaving the
-  BoIP listener open, and setup() not lowering shuttingDown, affect any
-  in-process restart; worth a PR with the Atari app's SIO equivalents. Also
-  its shutdown() not shutting the devices down (a TODO there): the Fuji
-  device's hostMounted[] outlived the run, so MOUNT HOST of a host CONFIG
-  had browsed answered "mounted" without mounting (error 144 on OPEN
-  DIRECTORY). The wrapper calls fujiDevice::shutdown() for now.
-- (done) Hotkeys on Alt, as upstream (Ctrl is STOP, Shift the PMD's): Alt+F
-  fullscreen, Alt+C colors (cycles), Alt+T tape browser, Alt+P tape
-  play/stop, Alt+F5 RESET, Alt+Shift+F5 cold restart.
-- (done) Colors: Black & White (the TV), Green (the same, green monitor),
-  RGBM, ColorACE; Monochrome dropped ("colors" setting; the old
-  "color_profile" carries over).
-- Tape, later: a "Play" that also types the load command (MGLD nn on the
-  monitor, LOAD in BASIC -- needs to know which is running).
-- (done) Gamepads -> the 4004/482 joysticks (1 on GPIO A, 2 on GPIO B; A is
-  the PMD 32's when it is connected): SDL3 hot-plug thread after the Atari
-  app's v0.7.0 design -- sources merged per joystick (opposite directions
-  cancel), pads take the free joysticks in order or one set by hand and
-  remembered ("pad_assign"); D-pad and left stick ("analog_stick") steer,
-  South/East/shoulders/triggers fire; raw HID joysticks by hat 0, axes 0/1,
-  buttons 0-3. Preferences > Input lists the pads; connect toasts.
-  gamepad_test drives it with SDL virtual pads; joystick_test reads the
-  ports with a PMD program.
-- (done) Mouse 602 (GPMD85Emulator's, port 8Ch; PIT timer 1 clocks it,
-  timer 0 interrupts): Machine > Peripherals switch (85-1..3, Consul 2717);
-  the host pointer over the picture moves it by PMD pixels, its buttons are
-  the mouse's (middle = both, as upstream); leaving the screen and coming
-  back is no move; the host pointer hidden over the picture (Input page).
-  mouse_test reads port 8Ch with a PMD program.
-- (done) PMD 32 disk drive (GPMD85Emulator's Pmd32, drives A-D on GPIO):
-  Machine > PMD 32 Disks (a submenu per drive: Insert Disk..., Eject, Write
-  Protected; "Connect / Disconnect the PMD 32" under a Connected / Not connected title), changed in the running
-  drive without a restart; images and protection in settings (pmd32_a..d,
-  pmd32_wp_a..d), kept across model changes; a floppy light by the LEDs.
-  An 85-3 boots MIKROS (CP/M) from drive A. pmd32_test.
-- PMD 32, later: the SD-card extensions (sdRoot, images.cfg geometries,
-  extraCommands) in Preferences; a new blank disk; drag and drop.
-- Import to SD Card takes ROM modules only (.rmm .mrm): FujiNet serves a
-  PMD nothing else.
-- Gamepads, later: a pad button -> a PMD key (the Atari app's Input page).
-  (Keys as a joystick and the drawn Controllers window: done, 2026-12-20.)
-  The flatpak manifest needs --device=all (or input) for /dev/input, as
-  tools/dev-gnome.sh run now has.
-- Keyboard options apply by cold restart; make exchZY/numpad live.
-- (done) F12 is K11 on every platform; the debugger is on Alt+F12 (GNOME;
-  KDE and Windows to follow), the macOS one will be Option+F12 in the main
-  window plus View > Debugger on Cmd+D (the Atari app's way): done.
-- macOS function keys: F11 (K10, which FujiNet CONFIG boots with) is
-  often Mission Control's "Show Desktop", and F11/F12 are media keys
-  unless Fn is held or "Use F1, F2, etc. keys as standard function keys"
-  is on. Say so in the app (the Settings keyboard note has F11 already)
-  and in the README.
-- macOS (AppKit) frontend (frontends/macos, from the CoCo app's): the Metal
-  display (with the Sharp scaling in its shader), keyboard (modifiers as
-  the PMD's keys via flagsChanged; the app's keys are Command ones), Mouse
-  602, the menu bar (Model, ROM Module, PMD 32 Disks, Tape, Colors,
-  FujiNet), Settings, the Tape window, the console log. Built only on CI
-  (no Apple toolchain here); tried by hand on macOS 14.6 (arm64), fine.
-  The debugger window (Option+F12 or View > Debugger, Cmd+D): the GNOME
-  one's ten tabs in the CoCo macOS window's shape; built only on CI so far.
-  Next: drag and drop of tapes/disks.
-- (done) Debugger and the PMD's mirrored I/O decode: the emulator's port
-  decode is one table (pmd85host_port_devs), read by the port names and the
-  debugger. A port breakpoint stops at every mirror of the register it
-  reaches ("exact" / the Exact checkbox: that number only); the I/O log
-  filter takes a port or range (with mirrors), =port, or a chip/register
-  name, and is a capture filter (pmd85debug_io_log_set_ports: only those
-  ports are recorded, so the keyboard scan does not push a rare one out);
-  the I/O tab and the console's "ports" show the decode table. Port names
-  show while running too. Its hint sits under the filter (no window resize
-  while typing).
-- (done) FujiNet CONFIG is fujinet-config.rmm (was fujinet-config-loader.rmm):
-  FujiNetWIFI/fujinet-config (968d482, now 186f965) behind fujinet-config-loader-pmd85
-  c294cd9 (logo and progress bar). A bundled ROM still exactly as an earlier
-  version shipped it is updated (or, under a retired name, removed) at the
-  next start; superseded_roms in core/src/paths.c lists them, a file the
-  user changed is never touched. Provenance in tools/gpmd85/roms/README.md.
-- (done) GNOME: a key's release lets go of what its press was (by keycode).
-  With Shift held Alt_L is Meta_L, so Shift+Alt+F5 could leave Alt or Meta
-  held in the machine, and GPMD85 blanks the PMD keyboard while either is.
-- (done) The session test waits for machine time (frames), not wall time:
-  a stalled CI host drops frames.
-- (done) Debugger profiler (pmd85debug_profile_*, console "profile
-  [on|off|clear|n]"): T-states summed by the address that took them (to
-  the next instruction's start), a report by the symbol at or below. Not
-  yet in the GNOME window (a Profile tab: the report, live, with clear).
-- (done) pmd85-headless (core/tools/pmd85_headless.c): no window, real
-  time, its own in-process FujiNet on free ports; --load a raw image,
-  scripted --key/--type, --shot (PPM), --cmd (a console command, the
-  machine paused), --profile / --profile-out. Used by FujiBlast's
-  tools/pmd85/arena.py. It ends with _exit, not pmd85session_free: see the
-  next item.
-- Upstream (fujinet-firmware): systemBus::shutdown() with an N: device
-  whose TCP socket is open crashes in ~NetworkProtocol (SIGSEGV, the
-  fujinet-svc thread; seen quitting with FujiBlast connected). The app's
-  quit and FujiNet restart can hit it too.
-- (done) Preferences regrouped (GNOME, macOS): Machine (Peripherals: PMD 32
-  and the tape), Video, Audio, Input (Keyboard first), FujiNet. The colours
-  split: Colors (the signal: B&W, RGBM, ColorACE; Alt+C) and Monitor (B&W,
-  green, colour; luma for the first two), settings video_signal / monitor
-  (from colors). Audio: Sound on/off live (no session restart), beeper and
-  MIF 85 levels 0-200 %, live, balanced at 100 (the old beeper 50 / MIF 200;
-  settings beeper_level / mif85_level, from beeper_volume / mif85_volume).
-  The migration then drops the old keys (colors, color_profile,
-  beeper_volume, mif85_volume), so settings.ini holds what Preferences shows.
-- Then KDE and Windows.
-- CI: linux.yml (Arch container: GTK 4.16) and macos.yml (hosted macos-15,
-  arm64; static SDL3 and OpenSSL, ad-hoc signed .app zip as an artifact).
-  Later: windows, flatpak, a universal macOS build, release.
-- Flatpak manifests, metainfo, screenshots, README.
-  (done) LICENSE, metainfo (templated version) and desktop polish; the
-  GNOME flatpak (build-aux/flatpak) and flatpak.yml on a hosted runner,
-  bundle as an artifact. Tested: boots CONFIG, web UI, sound, MIF, file
-  portal, debugger. (done) tools/dev-gnome.sh uninstall-desktop: removing
-  the dev entry's icons left a stale ~/.local/share icon cache, and the
-  flatpak (same app id) showed a blank icon.
-  (done) CPack: .deb, .rpm, .tar.gz per frontend (packages.yml: Ubuntu
-  26.04, static SDL3, the .deb installed and its libraries resolved; the
-  packages need GTK 4.16, so a distro that new).
-  (done) release.yml: on a v* tag, check-version (the tag is project()
-  VERSION, the metainfo still a template), then packages.yml, flatpak.yml
-  and macos.yml called as they are, and a draft release with the .deb,
-  .rpm, .tar.gz, the flatpak and the macOS arm64 zip (ad hoc signed, not
-  notarized). Run by hand: a dry run, no release. Before tagging: the
-  metainfo release's date and notes.
-  (done) README.md: install (flatpak, .deb/.rpm need GTK 4.16, macOS
-  unnotarized), using it, keys (the Mac's F11), the debugger, external
-  FujiNet, building (dev-gnome.sh, flatpak, cpack, pmd85-headless),
-  releasing.
-  (done) Screenshots: data/screenshots/ (CONFIG, the debugger,
-  Preferences; RGB, no metadata), in the metainfo by URL at the release's
-  tag (v@PROJECT_VERSION@) and at the top of the README.
-  (done) v0.1.0 released 2026-11-28.
-- Release 0.3.0 (2026-12-14): project() VERSION 0.3.0; the metainfo's
-  0.2.0 entry is now literal, the 0.3.0 one templated, with its notes
-  (ROM modules pushed by FujiNet, firmware 511dfeebe built in, CONFIG
-  186f965 + lib c7a507e, a reset cancels a push, port 3Eh control bits,
-  pushes in the FujiNet tab, MegaModule pages released, the macOS ":" and
-  digit row).
-- Release 0.2.0 (2026-11-30): project() VERSION 0.2.0; the metainfo's
-  0.1.0 entry is now literal, the 0.2.0 one templated, with its notes
-  (pmd85-headless shipped, its stdout and --key SHIFT, the 10 Hz FujiNet
-  log, the old settings keys dropped).
-- (done) pmd85-headless installed (Linux packages, the flatpak): it uses
-  the source tree's FujiNet runtime when there is one, else the installed
-  one; --help prints the usage. packages.yml runs the installed one against
-  the installed runtime; flatpak.yml checks it is in the flatpak. README
-  section. (done) In the macOS app bundle too (Contents/MacOS), using the
-  bundle's FujiNet runtime; macos.yml signs it before the bundle and runs
-  it against the bundle's runtime.
-- Upstream: tell the family's display-widget author (Thomas Cherryhomes,
-  fujinet-go-coco/adam/apple2/atari800-desktop share frontends/gnome/
-  display.c) about the sharp filter here: integer CPU prescale + linear
-  remainder, rect snapped to device pixels (fractional scaling incl.).
-  Verified on COSMIC at 130%.
-- Upstream (fujinet-go-coco-desktop): its embedded WebKit web UI lacks the
-  apple2/adam fix of 2026-07-28 ("create" -> system browser), so the Google
-  Drive / OneDrive Authorize buttons do nothing there; the Atari 800 app and
-  this one open the web UI in the browser instead. Its log/web windows also
-  skip gtk_window_set_application (not grouped with the main window).
-- (done, 2026-12-08) ROM modules pushed by FujiNet (DBC), replacing the
-  pull download (the E2 F8 03 sniffer and READEX of drive 3): upstream
-  moved cartridge ROMs to a push (fujinet-firmware #2490, draft PR #2491).
-  core/pmd85/dbc.{h,c} is the protocol on its own, in C with no emulator
-  deps, for pmd85pico's romload and GPMD85Emulator's BeckerPort to take:
-  frame decode/encode, the stream demux (frames out, DriveWire to the
-  CPU), the OPEN/WRITE/CLOSE/RESET receiver over a staging sink.
-  PmdBecker feeds every received byte through it, queues each ACK/NAK
-  whole in tx (kept out of the DriveWire trace), and FramePoll answers an
-  open push for up to 15 ms a frame. Against the pmd85-dbc-dev FujiNet
-  (BoIP), from DriveWire MOUNT_IMAGE: 32 KB in 17 ms, 512 KB in 77 ms,
-  read back right through the module's 8255, DriveWire fine either side.
-  Tests: dbc_test (vectors from the firmware's encoder, splits, escapes,
-  pass-through, the 50 ms timeout, the receiver's ACK/NAK rules),
-  becker_test (a push over a socket, the module read back via its 8255).
-  Open:
-  - (done, 2026-12-10) The FUJINET_COMMIT pin moved to master 511dfeebe,
-    the push merged (#2660 BoIP, #2661 PMD 85 ROMs); build script patches
-    unchanged. With the built-in FujiNet, a DriveWire MOUNT_IMAGE of a
-    64 KB .mrm (pmd85-headless, an 8080 program) loads it into the module.
-  - (done, 2026-12-12) fujinet-config.rmm rebuilt: CONFIG 186f965 linked
-    with fujinet-lib c7a507e (#334, its PMD 85 fixes from testing the push:
-    unread Becker data discarded before each DEVICE_READY, so a byte left
-    by a reset mid-push isn't the answer). Loader c294cd9 as before; the
-    968d482 image is in superseded_roms. pmd85pico's
-    examples/romload/romload.rmm is the same image (85bfab78...).
-  - (done) RomMegaModule::LoadRom (upstream, unmodified) fills only the
-    pages a new image covers, so a smaller image left the previous one's
-    later pages selectable. pmd85_mega.h's PmdMegaModule::LoadImage releases
-    them (they read FFh, as on a new module); the host and the push use it.
-  - (done) The debugger's FujiNet tab lists the DBC frames: "← DBC OPEN
-    segment 0, 524288 B → ACK", the WRITEs of a push folded into one entry
-    ("WRITE 1024 blocks, 524288 B"), CLOSE; the dump has the frame IN and
-    the reply OUT (dwtrace_dbc, via pmd85host_set_dbc_trace). The tab's
-    Becker port byte and exchange counts take them in too.
-- (done, 2026-12-10) Port 3Eh as on pmd85pico's card (pmd85pico 76f1faf,
-  669e17c; examples/term/README.md there): status bit 0 TX ready (set while
-  the link is up); OUT 3Eh is control -- bit 0 discards the CPU's bytes not
-  sent yet (DBC replies kept), bit 1 what FujiNet sent and the CPU has not
-  read (what is still in the socket too), 00h nothing. fujinet-lib is to
-  discard the input before each DEVICE READY poll, against a reply to a
-  pre-reset request arriving after the reset. A reset now also cancels a
-  ROM push in progress: the next WRITE (or the CLOSE) is NAKed and FujiNet
-  aborts within a round trip. A reset or a discard closes the FujiNet tab's
-  half-finished exchange. becker_test section 4.
-- (done, 2026-12-13) macOS: the PMD's ":" key (the PC's ' position) was
-  dead under U.S. International -- PC, where ' is a dead key and AppKit
-  gives its press no characters. KeyForward.m now falls back to the key's
-  position (keyCode -> the US character there) when the characters are
-  empty or beyond ASCII: dead keys (' " ` ~ ^), the composed key after one,
-  a national layout's letters on the digits (Czech ě š č ř ž ý á í é).
-  The digit row always goes by position: Czech has + (ASCII) on the 1 key,
-  which went to the US = key, the PMD's { } (French & " ' ( ! the same).
-  Tested on macOS with U.S. International -- PC and Czech.
-  (Both open items closed by the key modes below.)
-- (2026-12-19) Key modes and paste, after fujinet-go-spectrum-desktop:
-  - Keys by position: core/src/hid_keys.c (the Spectrum app's native code
-    -> USB HID tables: evdev, macOS keyCode, Windows scan codes); GNOME and
-    macOS send pmd85session_key_event(usage, keysym, unicode). A release
-    is always the key pressed; GNOME's dead keys and Czech symbols go by
-    position too. The old character-based mapping (input_map.c) stays for
-    pmd85session_key (pmd85-headless --key, tests).
-  - Two modes (Preferences ▸ Keyboard, "key_mode"): Positional (default)
-    and Natural (the typed character on the PMD key that has it, the PMD's
-    Shift as it needs; Alt/Option kept from the machine as the layout's
-    third level; Ctrl/Super by position). core/src/keyboard.c: a slot per
-    held host key, the difference to the machine.
-  - Character table: core/src/pmd_chars_table.h, generated by
-    tools/gpmd85/make-key-chars.py from GPMD85's virtual keyboard legends
-    (gui/KeyboardLayouts.h) and key maps; paste_probe (ctest) types every
-    character through the monitor's KLAV on 1, 2, 2A, 3, Alfa, Alfa 2 and
-    C2717 and reads back what the ROM returned. The Mato's table is the
-    legends alone (no KLAV).
-  - Paste: Alt+V / Edit ▸ Paste, pmd85session_paste, played by the host a
-    tap per few frames (pmd85host_type), 25 frames after EOL; a key stops
-    it, Alt/Command still held delays it. pmd85-headless --paste,
-    --paste-file, --module.
-  - Behaviour change: in Positional mode "Swap Z and Y" means the US
-    keyboard's Y is the PMD's Y (on, the default); a QWERTZ keyboard now
-    wants it off (before, characters made it right either way).
-  Tested on macOS 14.6 (2026-12-19): fine.
-  Open: a text drop on the window as paste; KDE and Windows frontends (the
-  Windows scan code table is there).
-- (2026-12-19) Ports: DriveWire 11532, web UI 11533, the pair Thomas booked
-  for the PMD in the family's port table (was 65505/64003, the MSX app's).
-  The runtime tree's [BOIP] port is rewritten at start, so existing installs
-  follow; a typed external address is kept as it is.
-- (2026-12-20) Controllers window (GNOME Alt+F9, Machine ▸ Controllers;
-  macOS Option+F9, View ▸ Controllers Cmd+J), after the Atari 800 app's:
-  - The art is the core's (pmd85controls.h, core/src/controls.c): a display
-    list in millimetres plus hit tests, so every frontend paints the same
-    picture; core/tools/controls_dump.c + tools/controls/render.py render
-    it to a PNG to check a change without a frontend.
-  - Two Irisa K20s (from photos): the mouse drags the stick, fires (the
-    front of the case too; the right button anywhere, each button holding
-    its own part); a gamepad picker under each.
-  - The PMD 85 keyboard (the 85-1 render's colours on every model): caps
-    from make-key-chars.py --keycaps; lit from the machine's own matrix
-    (SystemPIO::GetKeyState, snapshotted per frame by the host); Shift and
-    STOP latch for the next click; Shift + RST resets (the core decides).
-    The TESLA mark and the "PMD 85" badge are drawn shapes.
-  - Map mode: a host key and a pad button per joystick direction and fire
-    (core/src/bindings.c, setting "bindings", diffs from the defaults).
-    A bound key drives the joystick and never reaches the PMD, in both key
-    modes; unbound pad buttons keep their built-in roles.
-  - Tests: controls_test. macOS built on CI only; test it on the Mac.
-  Open: a real gamepad on GNOME and macOS (the pickers, Map with pad
-  buttons); KDE and Windows frontends (paint the same display list).
-  macOS tested on 14.6 (2026-12-22): fine; Option or Command alone in Map
-  mode now says why in the hint line.
-- (2026-12-22) KDE frontend (frontends/kde, Qt6 Widgets, no KDE Frameworks),
-  ported from the CoCo app's (shell, QRhi display, settings, log) and the
-  Spectrum app's key forwarding, behaving as the GNOME app:
-  - the menus and the Alt hotkeys (shown as text in the menus; one key
-    handler, MainWindow::key, for every window); no Alt menu navigation
-    (main.cpp's style), so a lone Alt never takes the keys from the PMD;
-  - the display: sharp bilinear in shaders/display.frag (sharp, nearest,
-    smooth; TV 4:3, square, integer), the software fallback, the Mouse 602;
-  - Preferences (the five GNOME pages), the Tape window, the FujiNet log,
-    the Controllers window (controllers/ArtPainter paints the core's list);
-  - kde_test (offscreen): the art, mouse fire and stick, a keycap, a host
-    key, Alt+T and Alt+F9; PMD85_KDE_GRAB=<dir> saves each window as PNG.
-  - tools/dev-kde.sh builds and runs it in the KDE 6.11 SDK; CI builds it
-    on Arch, as packages (Ubuntu 26.04) and as a flatpak.
-  Open: a real gamepad.
-- (2026-12-27) KDE debugger (frontends/kde/debugger/DebuggerWindow.cpp):
-  the CoCo app's KDE window with the GNOME window's ten tabs and behaviour
-  (8080 registers and flags, port breakpoints with Exact, the I/O tab and
-  its log, the monitor's symbols, the FujiNet packets dumped as the Becker
-  port does); Alt+F12 and View > Debugger; PMD85_OPEN_DEBUGGER and the
-  GNOME window's environment hooks. debugger_test (offscreen) drives every
-  tab against an 8080 loop in RAM; DBG_TEST_SHOTS=<dir> grabs each tab.
-- (2026-12-28) Windows debugger (frontends/windows/debugger/dbg_window.c):
-  the CoCo app's Win32 window (plain common controls, the disassembly and
-  the memory dump drawn by hand) with the GNOME window's ten tabs, as on
-  KDE; Alt+F12 and View > Debugger; F5 F7 F8 Shift+F8 F9 F12 (and Alt+F12)
-  inside it and in a popped-out tab's window. PMD85_GRAB now also cycles its
-  tabs: each as .bmp (from the screen), a .txt of every visible control's
-  class, rectangle and text, and a WM_PRINT composite (Wine prints only the
-  hand-drawn views; the memory dump alone as debugger-memory-view.bmp).
-  Under Wine: every tab builds and lays out without overlaps; the stepping,
-  the keys and the look are to check on real Windows.
-- (2026-12-28) tools/dev-windows.sh vm-test (tools/windows-vm-test.py): the
-  Windows build's tests on a real Windows machine over SSH
-  (PMD85_WIN_VM=user@host, PMD85_WIN_VM_KEY), the files they name mirrored
-  at the same paths under C:\. On a Windows 11 Home VM: 18 pass, 2 skip
-  (paste_probe without Python, pmd32 without its CP/M disk). There
-  drivewire_smoke also checks the web UI's Restart (PMD85_TEST_RESTART=1):
-  FujiNet restarts and comes back -- the hang is Wine's, so the step stays
-  skipped under Wine and on CI. debug_test's released-time bound was too
-  tight for a loaded machine (one failure on a first run): now ten frames
-  over what was counted before the release, against the ~20 a leak adds.
-- (2026-12-28) The debugger's History tab is gone (GNOME, KDE, macOS,
-  Windows): it read the same ring as Trace, and Trace shows all of it at a
-  stop. PMD85_DEBUGGER_TAB=history opens Trace.
-- (2026-12-27) The Controllers window's pad pickers (GNOME, KDE): a pick no
-  longer rebuilds the picker's list from inside its own selection signal
-  (the list is replaced only when the pads change, the resync waits for the
-  next tick). On GNOME, picking a pad instead of Automatic froze the app
-  (an Xbox Series X pad, 2026-12-27); to retest there.
-- (2026-12-22) Windows frontend (frontends/windows, Win32 in C), cross-built
-  with MinGW-w64 on Linux and tested under Wine (windows.yml,
-  tools/dev-windows.sh); after the CoCo app's frontend:
-  - the menus and Alt hotkeys as GNOME's; F10 and a lone Alt stay the PMD's
-    (SC_KEYMENU refused but Alt+Space; Alt+F4 closes); AltGr is no hotkey;
-  - the Direct3D 11 display (GDI fallback) with sharp/nearest/smooth in the
-    pixel shader; the Mouse 602; a status bar with the LEDs and the PMD 32
-    light; toasts;
-  - Preferences (tabs, the five GNOME pages), the Tape window (list view),
-    the FujiNet log, the Controllers window (Direct2D + DirectWrite paint the
-    core's list: controllers/art_d2d.cpp);
-  - core: Winsock first in pmd85_becker.cpp (GPMD85's BYTE/WORD/DWORD
-    macros), pmd85-headless and the socket tests on Winsock, a cross build's
-    FujiNet in <build>/fujinet-work (it empties its output folder), GCC 13
-    -O3 miscompiling dwtrace.c (-fno-unswitch-loops for GCC < 14);
-  - PMD85_GRAB=<folder> saves every window as .bmp (from the screen: no use
-    under Wine on Wayland, which cannot read it back).
-  Tested on real Windows (2026-12-27): sizes and fonts right at its DPI,
-  the arrow legends drawn, F10 as K9, a lone Alt and AltGr do nothing,
-  Alt+F9 and Alt+T, the Tape window's icons; an Xbox One pad works (stick,
-  D-pad, any action button as fire) once picked by hand.
-  Open: that pad drove nothing on "Automatic", though the picker listed
-  only it (to look into: which joystick it got, the status-bar message);
-  an installer (NSIS, as CoCo's).
-- Upstream: offer GPMD85Emulator an SDL-free machine build option, so the
-  shim becomes unnecessary.
-- The firmware pin has no BUILD_COCO default fnconfig.ini, so the generic
-  (Atari-flavoured) host list ships -- same as the CoCo app. Consider a PMD
-  default host list (and fix the same lookup in the CoCo app's script).
+Releases
+--------
+- 0.3.0 (2026-12-14): project() VERSION 0.3.0; the metainfo's 0.2.0 entry
+  is now literal, the 0.3.0 one templated, with its notes (ROM modules
+  pushed by FujiNet, firmware 511dfeebe built in, CONFIG 186f965 + lib
+  c7a507e, a reset cancels a push, port 3Eh control bits, pushes in the
+  FujiNet tab, MegaModule pages released, the macOS ":" and digit row).
+- 0.2.0 (2026-11-30): project() VERSION 0.2.0; the metainfo's 0.1.0 entry
+  is now literal, the 0.2.0 one templated, with its notes (pmd85-headless
+  shipped, its stdout and --key SHIFT, the 10 Hz FujiNet log, the old
+  settings keys dropped).
+- 0.1.0 (2026-11-28): the first release.

@@ -269,7 +269,10 @@ static LRESULT CALLBACK scene_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
-        SetCapture(hwnd);
+        /* Taking the capture again would send WM_CAPTURECHANGED to this
+         * window, which lets go of what the other button holds. */
+        if (GetCapture() != hwnd)
+            SetCapture(hwnd);
         if (scene == PMD85_SCENE_KEYBOARD)
             kbd_press(x, y);
         else
@@ -287,6 +290,8 @@ static LRESULT CALLBACK scene_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ReleaseCapture();
         return 0;
     case WM_CAPTURECHANGED:
+        if ((HWND)lp == hwnd)   /* still ours */
+            return 0;
         if (scene == PMD85_SCENE_KEYBOARD) {
             kbd_release();
         } else {
