@@ -63,7 +63,8 @@ static QLabel *infoIcon(const QString &text)
     const QIcon icon = QIcon::fromTheme(QStringLiteral("dialog-information"),
                                         l->style()->standardIcon(QStyle::SP_MessageBoxInformation));
     l->setPixmap(icon.pixmap(size, size));
-    l->setToolTip(text);
+    /* as rich text: Qt wraps that (at about 80 characters), never plain text */
+    l->setToolTip(QStringLiteral("<p>%1</p>").arg(text.toHtmlEscaped()));
     l->setAlignment(Qt::AlignTop);
     return l;
 }

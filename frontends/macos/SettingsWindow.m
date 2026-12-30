@@ -94,8 +94,12 @@ static BOOL is(NSString *key, const char *name)
     note.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
     note.textColor = NSColor.secondaryLabelColor;
     note.selectable = NO;
-    note.preferredMaxLayoutWidth = INFO_NOTE_W;
-    [note.widthAnchor constraintLessThanOrEqualToConstant:INFO_NOTE_W].active = YES;
+    /* as wide as its text, the icon right after it -- with room for the text
+     * container's own padding, or the label measures as two lines and its
+     * last word may be cut (settings_test said so) */
+    const CGFloat width = MIN(ceil(note.attributedStringValue.size.width) + 8.0, INFO_NOTE_W);
+    note.preferredMaxLayoutWidth = width;
+    [note.widthAnchor constraintEqualToConstant:width].active = YES;
     NSImageView *icon = [NSImageView imageViewWithImage:
         [NSImage imageWithSystemSymbolName:@"info.circle" accessibilityDescription:@"More"]];
     icon.identifier = PmdInfoIcon;
