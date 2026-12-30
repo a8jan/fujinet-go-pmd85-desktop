@@ -10,6 +10,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QPointer>
 #include <QTimer>
 
 #include "pmd85session.h"
@@ -21,6 +22,7 @@ class QActionGroup;
 class QKeyEvent;
 class QLabel;
 class QMenu;
+class SettingsDialog;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -84,6 +86,7 @@ private:
     LedWidget *m_led[3] = {};
     QLabel *m_diskLight = nullptr;
     QTimer m_tick;
+    QPointer<SettingsDialog> m_prefs; /* open, not modal: the Controllers window works beside it */
     int m_lastRomLoads = 0;
     unsigned m_padEvent = 0;
     int m_hotKey = 0;          /* an Alt hotkey that went down: its release stays here */

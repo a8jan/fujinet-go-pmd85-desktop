@@ -900,8 +900,19 @@ static HMENU radio_menu(const char *(*name_at)(int), UINT base, int current)
 {
     HMENU m = CreatePopupMenu();
     const char *label;
-    for (int i = 0; (label = name_at(i)) != NULL && i < IDM_RADIO_SPAN; i++)
-        AppendMenuW(m, MF_STRING, base + (UINT)i, pmd_w(label));
+    for (int i = 0; (label = name_at(i)) != NULL && i < IDM_RADIO_SPAN; i++) {
+        /* the names come from the core: a "&" in one ("Black & White") is text,
+         * not the menu's mnemonic mark */
+        char text[128];
+        size_t n = 0;
+        for (const char *c = label; *c && n + 2 < sizeof text; c++) {
+            if (*c == '&')
+                text[n++] = '&';
+            text[n++] = *c;
+        }
+        text[n] = 0;
+        AppendMenuW(m, MF_STRING, base + (UINT)i, pmd_w(text));
+    }
     CheckMenuRadioItem(m, base, base + IDM_RADIO_SPAN - 1, base + (UINT)current, MF_BYCOMMAND);
     return m;
 }

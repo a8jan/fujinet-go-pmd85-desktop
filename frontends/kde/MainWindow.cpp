@@ -711,18 +711,31 @@ void MainWindow::fujinetRestart()
 
 void MainWindow::openPreferences()
 {
-    SettingsDialog dlg(this, m_session);
-    dlg.exec();
-    pmd85session_settings_flush(m_session);
-    if (dlg.sessionDirty())
-        restartSession();
-    m_display->widget()->setFocus();
+    /* not modal, as on the Mac: a modal dialog would shut every other window
+     * out, the Controllers window its Open Controllers opens too */
+    if (m_prefs) {
+        m_prefs->raise();
+        m_prefs->activateWindow();
+        return;
+    }
+    auto *dlg = new SettingsDialog(this, m_session);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    m_prefs = dlg;
+    connect(dlg, &QDialog::finished, this, [this, dlg] {
+        pmd85session_settings_flush(m_session);
+        if (dlg->sessionDirty())
+            restartSession();
+        m_display->widget()->setFocus();
+    });
+    dlg->show();
 }
 
 QAction *MainWindow::radio(QMenu *menu, QActionGroup *group, const QString &label, int value,
                            int current)
 {
-    QAction *a = menu->addAction(label);
+    /* the names come from the core: a "&" in one ("Black & White") is text, not
+     * Qt's mnemonic mark */
+    QAction *a = menu->addAction(QString(label).replace(QLatin1Char('&'), QStringLiteral("&&")));
     a->setCheckable(true);
     a->setChecked(value == current);
     a->setData(value);

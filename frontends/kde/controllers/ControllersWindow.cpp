@@ -57,6 +57,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <cmath>
@@ -116,6 +117,9 @@ protected:
     void showEvent(QShowEvent *e) override;
     void hideEvent(QHideEvent *e) override;
     void closeEvent(QCloseEvent *e) override;
+    void resizeEvent(QResizeEvent *e) override;
+    int m_sizeRetries = 0;
+    QSize m_sizeWanted;
 
 private:
     void key(QKeyEvent *e, bool down);
@@ -565,6 +569,32 @@ void ControllersWindow::closeEvent(QCloseEvent *e)
 {
     hide();
     e->ignore();
+}
+
+/* Its size is fixed (the layout's SetFixedSize), but on Wayland the
+ * compositor may still put the old one back: a click on the Keyboard check
+ * that also activates this window (the Preferences window had the focus)
+ * brings a configure with the size from before, which lands after the
+ * layout's own resize -- the scenes then overlap, or float in empty space.
+ * Put the fixed size back, a few times at most, never fighting a compositor
+ * that insists (a tiling one). */
+void ControllersWindow::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+    const QSize want = minimumSize();
+    if (want != maximumSize() || size() == want) {
+        m_sizeRetries = 0;
+        return;
+    }
+    if (want != m_sizeWanted) {   /* a new size (the Keyboard check, the model): try again */
+        m_sizeWanted = want;
+        m_sizeRetries = 0;
+    }
+    if (m_sizeRetries++ < 3)
+        QTimer::singleShot(0, this, [this] {
+            if (minimumSize() == maximumSize() && size() != minimumSize())
+                resize(minimumSize());
+        });
 }
 
 /* ---- building it ------------------------------------------------------------------------- */
