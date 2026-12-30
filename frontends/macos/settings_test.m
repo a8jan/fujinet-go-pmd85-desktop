@@ -15,6 +15,18 @@
 
 #include <string.h>
 
+/* The pane's info icons; bare counts those with no text to show. */
+static int infoIcons(NSView *view, int *bare)
+{
+    int n = 0;
+    if ([view.identifier isEqual:PmdInfoIcon]) {
+        n++;
+        if (view.toolTip.length < 40) (*bare)++;
+    }
+    for (NSView *sub in view.subviews) n += infoIcons(sub, bare);
+    return n;
+}
+
 static void test(BOOL window, NSString *config, NSString *data, NSString *folder)
 {
     pmd85session_paths paths;
@@ -38,6 +50,13 @@ static void test(BOOL window, NSString *config, NSString *data, NSString *folder
     };
 
     checkPanes(settings, window, folder, @"pmd85");
+    {
+        int bare = 0;
+        const int n = infoIcons([settings paneWithoutWindow:@"Input"], &bare) +
+                      infoIcons([settings paneWithoutWindow:@"Video"], &bare);
+        check(n == 6 && bare == 0, [NSString stringWithFormat:
+            @"the long hints have an info icon with the whole text: %d icons, %d bare", n, bare]);
+    }
     if (window) {
         [settings showPane:@"Video"];
         check(choose(settings.pane, @"Integer scale") && displays == 1 &&

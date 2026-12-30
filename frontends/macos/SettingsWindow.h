@@ -13,6 +13,9 @@
 
 #include "pmd85session.h"
 
+/* The identifier of a hint's info icon, whose tooltip has the whole hint. */
+extern NSString *const PmdInfoIcon;
+
 @interface PmdSettingsWindow : FujiSettingsPanes
 - (instancetype)initWithSession:(pmd85session *)session;
 

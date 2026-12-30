@@ -1249,16 +1249,17 @@ static GMenu *build_menu(GMenu *disks)
     g_menu_append(machine, "Cold Restart (Alt+Shift+F5)", "win.cold");
     g_menu_append_section(menu, "Machine", G_MENU_MODEL(machine));
 
-    {   /* the computer's colours (Alt+C steps them), and the monitor */
-        GMenu *video = g_menu_new();
+    {   /* the computer's colours (Alt+C steps them), and the monitor it is
+         * shown on: a submenu each, as in the KDE app */
+        GMenu *colors = g_menu_new();
         sub = radio_menu("win.video-signal", pmd85session_signal_name);
-        g_menu_append_section(video, "Colors (Alt+C)", G_MENU_MODEL(sub));
+        g_menu_append_section(colors, "Alt+C steps them", G_MENU_MODEL(sub));
         g_object_unref(sub);
+        g_menu_append_submenu(view, "Colors", G_MENU_MODEL(colors));
+        g_object_unref(colors);
         sub = radio_menu("win.monitor", pmd85session_monitor_name);
-        g_menu_append_section(video, "Monitor", G_MENU_MODEL(sub));
+        g_menu_append_submenu(view, "Monitor", G_MENU_MODEL(sub));
         g_object_unref(sub);
-        g_menu_append_submenu(view, "Colors", G_MENU_MODEL(video));
-        g_object_unref(video);
     }
     g_menu_append(view, "Fullscreen (Alt+F)", "win.fullscreen");
     g_menu_append_section(menu, "View", G_MENU_MODEL(view));

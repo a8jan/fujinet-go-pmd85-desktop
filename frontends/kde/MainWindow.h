@@ -42,6 +42,9 @@ public:
     /* The menus' radio groups from the session. */
     void syncMenu();
     void reset();
+    /* The FujiNet menu's Web UI and Open SD Folder (Preferences has them too). */
+    void openWebUi();
+    void openSdFolder();
     /* Asks for a ROM module image and switches to it; true when one was. */
     bool chooseModuleFile(QWidget *parent);
 

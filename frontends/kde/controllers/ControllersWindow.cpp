@@ -716,6 +716,15 @@ void pmdControllersToggle(MainWindow *main, pmd85session *session)
     g_ctl->activateWindow();
 }
 
+void pmdControllersShow(MainWindow *main, pmd85session *session)
+{
+    if (!g_ctl)
+        g_ctl = new ControllersWindow(main, session);
+    g_ctl->show();
+    g_ctl->raise();
+    g_ctl->activateWindow();
+}
+
 void pmdControllersRefresh()
 {
     if (g_ctl && g_ctl->isVisible()) {

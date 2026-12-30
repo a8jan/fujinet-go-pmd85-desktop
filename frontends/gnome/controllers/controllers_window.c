@@ -891,14 +891,25 @@ static void on_destroy(GtkWidget *w, gpointer data)
     g_free(c);
 }
 
-void pmd85_controllers_toggle(Pmd85Window *main, pmd85session *session)
+static void ensure(Pmd85Window *main, pmd85session *session)
 {
     if (!g_ctl) {
         g_ctl = build(main, session);
         g_signal_connect(g_ctl->win, "destroy", G_CALLBACK(on_destroy), g_ctl);
     }
+}
+
+void pmd85_controllers_toggle(Pmd85Window *main, pmd85session *session)
+{
+    ensure(main, session);
     if (gtk_widget_get_visible(GTK_WIDGET(g_ctl->win)))
         gtk_widget_set_visible(GTK_WIDGET(g_ctl->win), FALSE);
     else
         gtk_window_present(g_ctl->win);
+}
+
+void pmd85_controllers_show(Pmd85Window *main, pmd85session *session)
+{
+    ensure(main, session);
+    gtk_window_present(g_ctl->win);
 }

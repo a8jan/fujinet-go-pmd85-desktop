@@ -11,6 +11,8 @@
 
 /* Shows the one Controllers window (made on first use), or hides it. */
 void pmd_controllers_toggle(HWND owner, pmd85session *session);
+/* Shows it, or brings it to the front (Preferences' Open Controllers). */
+void pmd_controllers_show(HWND owner, pmd85session *session);
 /* The session restarted, the model or the pads changed: let go, repaint. */
 void pmd_controllers_refresh(void);
 /* Its keys, whichever of its controls has the focus: Map mode's, else the

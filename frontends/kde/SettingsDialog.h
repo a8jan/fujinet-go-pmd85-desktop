@@ -46,11 +46,14 @@ private:
     QWidget *fujinetPage();
     void refreshModule();
     void fillPads();
+    void padShowPlays();
+    void refreshWebUi();
 
     QCheckBox *check(QFormLayout *form, const QString &title, const QString &note,
                      bool on);
+    /* info: the whole hint behind an (i) after the note, empty for none */
     QComboBox *combo(QFormLayout *form, const QString &title, const QString &note,
-                     const QStringList &items, int selected);
+                     const QStringList &items, int selected, const QString &info = QString());
     QSlider *level(QFormLayout *form, const QString &title, int value);
 
     MainWindow *m_main;
@@ -64,9 +67,9 @@ private:
     QComboBox *m_monitor = nullptr;
     QSlider *m_beeper = nullptr, *m_mif85 = nullptr;
     QLineEdit *m_addr = nullptr;
-    QFormLayout *m_padForm = nullptr;
-    std::vector<QWidget *> m_padRows;
+    QComboBox *m_padList = nullptr;    /* the gamepads, "Name (joystick 1)" */
+    QComboBox *m_padPlays = nullptr;   /* what the chosen one drives */
+    QLabel *m_webState = nullptr;      /* where the Web UI is, or why not */
     unsigned m_padGen = 0;
-    bool m_filling = false;
     QTimer m_padTimer;
 };

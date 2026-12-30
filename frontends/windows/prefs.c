@@ -27,6 +27,8 @@
 #include <string.h>
 
 #include "app.h"
+#include "resource.h"
+#include "controllers/controllers_window.h"
 
 enum {
     IDC_TABS = 900,
@@ -34,16 +36,17 @@ enum {
     IDC_PMD32, IDC_TFLASH, IDC_TSOUND,
     IDC_SIGNAL = 1100, IDC_MONITOR, IDC_ASPECT, IDC_SCALING,
     IDC_SOUND = 1200, IDC_BEEPER, IDC_BEEPER_VALUE, IDC_MIF, IDC_MIFLEVEL, IDC_MIFLEVEL_VALUE,
-    IDC_KEYMODE = 1300, IDC_ZY, IDC_NUMPAD, IDC_JOY, IDC_ANALOG, IDC_NOPADS, IDC_MOUSE, IDC_HIDEPTR,
-    IDC_PAD_NAME = 1320, IDC_PAD_COMBO = 1330,   /* MAX_PAD_ROWS each */
-    IDC_FN_ENABLE = 1400, IDC_FN_EXT, IDC_FN_ADDR, IDC_FN_ADDR_NOTE,
+    IDC_KEYMODE = 1300, IDC_ZY, IDC_NUMPAD, IDC_JOY, IDC_ANALOG, IDC_MOUSE, IDC_HIDEPTR,
+    IDC_PAD_LIST, IDC_PAD_PLAYS, IDC_OPEN_CONTROLLERS, IDC_RESET_CONTROLS,
+    IDC_FN_ENABLE = 1400, IDC_FN_EXT, IDC_FN_ADDR, IDC_FN_ADDR_NOTE, IDC_WEBUI, IDC_WEB_STATE, IDC_SDFOLDER,
+    IDC_INFO = 1998,   /* every (i): its tooltip is the whole hint */
     IDC_NOTE = 1999,   /* every note: greyed */
 };
 #define NPAGES 5
-#define MAX_PAD_ROWS 4
 #define IDT_PADS 1
 
-static HWND g_win, g_tabs, g_pages[NPAGES];
+static HWND g_win, g_tabs, g_pages[NPAGES], g_tips;
+static HICON g_info_icon;
 static pmd85session *g_session;
 static int g_session_dirty, g_pad_gen, g_filling;
 
@@ -74,28 +77,80 @@ static HWND child(Builder *b, const wchar_t *cls, const char *text, DWORD style,
     return c;
 }
 
-/* a greyed, wrapped line under an option */
-static void note(Builder *b, const char *text, int indent)
+#define INFO_W S(22)   /* an (i) and the gap before it */
+
+/* An (i) at the right end of the line at y: its tooltip is the whole of a
+ * hint cut short. SS_NOTIFY, or the static is see-through to the mouse and
+ * the tooltip never shows. */
+static void info_icon(Builder *b, int y, const char *text)
 {
-    int h;
+    TOOLINFOW ti;
+    HWND icon;
+    if (!g_info_icon)
+        LoadIconWithScaleDown(NULL, (PCWSTR)IDI_INFORMATION, S(16), S(16), &g_info_icon);
+    icon = child(b, L"STATIC", "", SS_ICON | SS_REALSIZEIMAGE | SS_NOTIFY, IDC_INFO, b->w - S(16), y,
+                 S(16), S(16), pmd_ui_font());
+    SendMessageW(icon, STM_SETICON, (WPARAM)g_info_icon, 0);
+    memset(&ti, 0, sizeof ti);
+    ti.cbSize = sizeof ti;
+    ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+    ti.hwnd = b->page;
+    ti.uId = (UINT_PTR)icon;
+    ti.lpszText = (LPWSTR)pmd_w(text);
+    SendMessageW(g_tips, TTM_ADDTOOLW, 0, (LPARAM)&ti);
+}
+
+/* a greyed, wrapped line under an option; info: the whole of it behind an (i) */
+static void note_info(Builder *b, const char *text, int indent, const char *info)
+{
+    int h, w;
     if (!text || !*text)
         return;
-    h = text_height(text, b->w - indent, pmd_ui_font());
-    child(b, L"STATIC", text, SS_LEFT | SS_NOPREFIX, IDC_NOTE, indent, b->y, b->w - indent, h, pmd_ui_font());
+    w = b->w - indent - (info ? INFO_W : 0);
+    h = text_height(text, w, pmd_ui_font());
+    child(b, L"STATIC", text, SS_LEFT | SS_NOPREFIX, IDC_NOTE, indent, b->y, w, h, pmd_ui_font());
+    if (info)
+        info_icon(b, b->y, info);
     b->y += h + S(6);
 }
 
-static void group(Builder *b, const char *title, const char *desc)
+static void note(Builder *b, const char *text, int indent)
+{
+    note_info(b, text, indent, NULL);
+}
+
+static void group_info(Builder *b, const char *title, const char *desc, const char *info)
 {
     if (b->y > S(10))
         b->y += S(8);
     child(b, L"STATIC", title, SS_LEFT | SS_NOPREFIX, -1, 0, b->y, b->w, S(18), pmd_bold_font());
     b->y += S(22);
     if (desc && *desc) {
-        const int h = text_height(desc, b->w, pmd_ui_font());
-        child(b, L"STATIC", desc, SS_LEFT | SS_NOPREFIX, -1, 0, b->y, b->w, h, pmd_ui_font());
+        const int w = b->w - (info ? INFO_W : 0);
+        const int h = text_height(desc, w, pmd_ui_font());
+        child(b, L"STATIC", desc, SS_LEFT | SS_NOPREFIX, -1, 0, b->y, w, h, pmd_ui_font());
+        if (info)
+            info_icon(b, b->y, info);
         b->y += h + S(8);
     }
+}
+
+static void group(Builder *b, const char *title, const char *desc)
+{
+    group_info(b, title, desc, NULL);
+}
+
+/* push buttons side by side, from the left; their note under them */
+static void buttons(Builder *b, const int *ids, const char *const *labels, int n, const char *text)
+{
+    int x = 0;
+    for (int i = 0; i < n; i++) {
+        const int w = S(150);
+        child(b, L"BUTTON", labels[i], BS_PUSHBUTTON | WS_TABSTOP, ids[i], x, b->y, w, S(26), pmd_ui_font());
+        x += w + S(8);
+    }
+    b->y += S(32);
+    note(b, text, 0);
 }
 
 static HWND check(Builder *b, int id, const char *title, const char *n, int on)
@@ -111,8 +166,8 @@ static HWND check(Builder *b, int id, const char *title, const char *n, int on)
 
 #define LABEL_W S(150)
 
-static HWND combo(Builder *b, int id, const char *title, const char *n, const char *const *items, int count,
-                  int sel)
+static HWND combo_info(Builder *b, int id, const char *title, const char *n, const char *const *items,
+                       int count, int sel, const char *info)
 {
     HWND c;
     child(b, L"STATIC", title, SS_LEFT | SS_NOPREFIX, -1, 0, b->y + S(4), LABEL_W, S(18), pmd_ui_font());
@@ -122,19 +177,31 @@ static HWND combo(Builder *b, int id, const char *title, const char *n, const ch
         SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)pmd_w(items[i]));
     SendMessageW(c, CB_SETCURSEL, (WPARAM)sel, 0);
     b->y += S(28);
-    note(b, n, LABEL_W);
+    note_info(b, n, LABEL_W, info);
     if (!n || !*n)
         b->y += S(4);
     return c;
 }
 
-static HWND combo_names(Builder *b, int id, const char *title, const char *n, const char *(*name_at)(int), int sel)
+static HWND combo(Builder *b, int id, const char *title, const char *n, const char *const *items, int count,
+                  int sel)
+{
+    return combo_info(b, id, title, n, items, count, sel, NULL);
+}
+
+static HWND combo_names_info(Builder *b, int id, const char *title, const char *n, const char *(*name_at)(int),
+                             int sel, const char *info)
 {
     const char *items[32];
     int count = 0;
     while (count < 32 && (items[count] = name_at(count)) != NULL)
         count++;
-    return combo(b, id, title, n, items, count, sel);
+    return combo_info(b, id, title, n, items, count, sel, info);
+}
+
+static HWND combo_names(Builder *b, int id, const char *title, const char *n, const char *(*name_at)(int), int sel)
+{
+    return combo_names_info(b, id, title, n, name_at, sel, NULL);
 }
 
 static void level_text(HWND page, int id, int v)
@@ -213,17 +280,18 @@ static void video_page(Builder *b)
     static const char *const scalings[] = { "Sharp", "Nearest", "Smooth" };
     pmd85session *s = g_session;
     group(b, "Picture", NULL);
-    combo_names(b, IDC_SIGNAL, "Colors",
-                "What the computer puts out: the stock black-and-white picture (full and half bright, "
-                "blinking), or the RGBM or ColorACE color modification (Alt+C)",
-                pmd85session_signal_name, pmd85session_video_signal(s));
+    combo_names_info(b, IDC_SIGNAL, "Colors", "The computer's output: black-and-white, RGBM or ColorACE (Alt+C)",
+                     pmd85session_signal_name, pmd85session_video_signal(s),
+                     "What the computer puts out: the stock black-and-white picture (full and half bright, "
+                     "blinking), or the RGBM or ColorACE color modification. Alt+C steps through them.");
     combo_names(b, IDC_MONITOR, "Monitor",
                 "What it is shown on: a black-and-white or green monitor shows colors as brightness",
                 pmd85session_monitor_name, pmd85session_monitor(s));
-    combo(b, IDC_ASPECT, "Aspect", NULL, aspects, 3, pmd85session_get_int(s, "aspect_mode", 0));
-    combo(b, IDC_SCALING, "Scaling",
-          "Sharp: even, crisp pixels at any size. Nearest: crisp, uneven. Smooth: soft. (Integer scale is "
-          "always crisp.)", scalings, 3, pmd85session_get_int(s, "scaling", 0));
+    combo(b, IDC_ASPECT, "Aspect ratio", NULL, aspects, 3, pmd85session_get_int(s, "aspect_mode", 0));
+    combo_info(b, IDC_SCALING, "Scaling", "Sharp: even, crisp pixels at any size", scalings, 3,
+               pmd85session_get_int(s, "scaling", 0),
+               "Sharp: even, crisp pixels at any size. Nearest: crisp, uneven. Smooth: soft. (Integer scale is "
+               "always crisp.)");
 }
 
 static void audio_page(Builder *b)
@@ -232,82 +300,104 @@ static void audio_page(Builder *b)
     const int mif = pmd85session_get_int(s, "mif85", 0) != 0;
     group(b, "Sound", "The levels are balanced: at 100 % the beeper and the MIF 85 sound about as loud.");
     check(b, IDC_SOUND, "Sound", "All of the PMD's sound, and FujiNet's", pmd85session_audio_enabled(s));
-    level(b, IDC_BEEPER, "Beeper volume", pmd85session_beeper_level(s));
+    level(b, IDC_BEEPER, "Beeper", pmd85session_beeper_level(s));
     note(b, "The speaker, and the tape", LABEL_W);
     group(b, "MIF 85", NULL);
     check(b, IDC_MIF, "MIF 85 music interface", "SAA1099 sound on ports ECh-EFh (the machine restarts)", mif);
-    EnableWindow(level(b, IDC_MIFLEVEL, "MIF 85 volume", pmd85session_mif85_level(s)), mif);
+    EnableWindow(level(b, IDC_MIFLEVEL, "MIF 85", pmd85session_mif85_level(s)), mif);
 }
 
-/* The pad rows anew from the session's pads (on open and whenever the pads
- * or their joysticks changed). */
+/* Drives shows what the chosen pad is set to. */
+static void pad_show_plays(void)
+{
+    HWND page = g_pages[3];
+    const int pad = (int)SendDlgItemMessageW(page, IDC_PAD_LIST, CB_GETCURSEL, 0, 0);
+    int port = pad >= 0 && pad < pmd85session_gamepad_count(g_session)
+             ? pmd85session_gamepad_assignment(g_session, pad) : -1;
+    if (port > 1)
+        port = -1;
+    g_filling = 1;
+    SendDlgItemMessageW(page, IDC_PAD_PLAYS, CB_SETCURSEL, (WPARAM)(port + 1), 0);
+    g_filling = 0;
+}
+
+/* The pad list anew from the session's pads, "Name (joystick 1)" (on open,
+ * and whenever the pads or their joysticks changed). */
 static void fill_pads(void)
 {
-    static const char *const choices[] = { "Automatic", "Joystick 1", "Joystick 2" };
-    HWND page = g_pages[3];
+    HWND page = g_pages[3], list = GetDlgItem(page, IDC_PAD_LIST);
     const int n = pmd85session_gamepad_count(g_session);
+    const int keep = (int)SendMessageW(list, CB_GETCURSEL, 0, 0);
     g_filling = 1;
     g_pad_gen = (int)pmd85session_gamepad_generation(g_session);
-    ShowWindow(GetDlgItem(page, IDC_NOPADS), n == 0 ? SW_SHOW : SW_HIDE);
-    for (int i = 0; i < MAX_PAD_ROWS; i++) {
-        HWND name = GetDlgItem(page, IDC_PAD_NAME + i), c = GetDlgItem(page, IDC_PAD_COMBO + i);
-        if (i < n) {
-            char nm[96], label[160];
-            const int port = pmd85session_gamepad_effective_port(g_session, i);
-            pmd85session_gamepad_name(g_session, i, nm, sizeof nm);
-            snprintf(label, sizeof label, "%s (%s)", nm, port >= 0 ? (port ? "joystick 2" : "joystick 1") : "not used");
-            SetWindowTextW(name, pmd_w(label));
-            SendMessageW(c, CB_RESETCONTENT, 0, 0);
-            for (int k = 0; k < 3; k++)
-                SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)pmd_w(choices[k]));
-            SendMessageW(c, CB_SETCURSEL, (WPARAM)(pmd85session_gamepad_assignment(g_session, i) + 1), 0);
-        }
-        ShowWindow(name, i < n ? SW_SHOW : SW_HIDE);
-        ShowWindow(c, i < n ? SW_SHOW : SW_HIDE);
+    SendMessageW(list, CB_RESETCONTENT, 0, 0);
+    for (int i = 0; i < n; i++) {
+        char nm[96] = "", label[160];
+        const int port = pmd85session_gamepad_effective_port(g_session, i);
+        pmd85session_gamepad_name(g_session, i, nm, sizeof nm);
+        if (port >= 0)
+            snprintf(label, sizeof label, "%s (joystick %d)", *nm ? nm : "Gamepad", port + 1);
+        else
+            snprintf(label, sizeof label, "%s (unused)", *nm ? nm : "Gamepad");
+        SendMessageW(list, CB_ADDSTRING, 0, (LPARAM)pmd_w(label));
     }
+    if (n == 0)
+        SendMessageW(list, CB_ADDSTRING, 0, (LPARAM)L"No gamepads connected");
+    SendMessageW(list, CB_SETCURSEL, (WPARAM)(keep >= 0 && keep < n ? keep : 0), 0);
     g_filling = 0;
+    EnableWindow(list, n > 0);
+    EnableWindow(GetDlgItem(page, IDC_PAD_PLAYS), n > 0);
+    pad_show_plays();
 }
 
 static void input_page(Builder *b)
 {
     static const char *const modes[] = { "Positional", "Natural" };
+    static const char *const choices[] = { "Automatic", "Joystick 1", "Joystick 2" };
+    static const int ids[] = { IDC_OPEN_CONTROLLERS, IDC_RESET_CONTROLS };
+    static const char *const labels[] = { "Open Controllers", "Reset Controls" };
     pmd85session *s = g_session;
-    group(b, "Keyboard",
-          "F1\xe2\x80\x93" "F12 are K0\xe2\x80\x93K11, Esc and Ctrl are STOP, Tab is C-D, ` is WRK, PgUp/PgDn "
-          "are RCL/CLR. The app's keys: Alt+F fullscreen, Alt+C colors, Alt+T tape browser, Alt+P tape "
-          "play/stop, Alt+V paste, Alt+F5 RESET, Alt+Shift+F5 cold restart, Alt+F9 Controllers.");
-    combo(b, IDC_KEYMODE, "Keys",
-          "Positional: each key is the PMD key in its place, on any layout. Natural: a key types the "
-          "character it types here (the PMD's Shift as that needs); keys with no character go by place.",
-          modes, 2, pmd85session_key_mode(s));
-    check(b, IDC_ZY, "Swap Z and Y",
-          "Positional keys: on for a QWERTY keyboard (the PMD's is QWERTZ), off for a QWERTZ one",
+    group_info(b, "Keyboard", "F1\xe2\x80\x93" "F12 are K0\xe2\x80\x93K11; Esc and Ctrl are STOP.",
+               "F1\xe2\x80\x93" "F12 are K0\xe2\x80\x93K11, Esc and Ctrl are STOP, Tab is C-D, ` is WRK, PgUp/PgDn "
+               "are RCL/CLR. The app's keys: Alt+F fullscreen, Alt+C colors, Alt+T tape browser, Alt+P tape "
+               "play/stop, Alt+V paste, Alt+F5 RESET, Alt+Shift+F5 cold restart, Alt+F9 Controllers, Alt+F12 "
+               "debugger.");
+    combo_info(b, IDC_KEYMODE, "Keys", "Positional: keys by their place. Natural: by the character they type.",
+               modes, 2, pmd85session_key_mode(s),
+               "Positional: each key is the PMD key in its place, on any layout. Natural: a key types the "
+               "character it types here (the PMD's Shift as that needs); keys with no character go by place. "
+               "Alt+V types the clipboard; any key stops it.");
+    check(b, IDC_ZY, "Swap Z and Y", "Positional keys: on for a QWERTY keyboard, off for QWERTZ",
           pmd85session_get_int(s, "exchange_zy", 1));
     check(b, IDC_NUMPAD, "Numeric keypad", "Type digits and operators from the keypad",
           pmd85session_get_int(s, "numpad", 1));
-    group(b, "Gamepads",
-          "Each drives a 4004/482 joystick: the D-pad steers, A, B, the shoulders and the triggers fire. "
-          "Joystick 1 is GPIO port A (not while the PMD 32 is connected), joystick 2 port B. The Controllers "
-          "window (Alt+F9) binds keys and other buttons to them.");
+    group_info(b, "Gamepads", "The D-pad steers; A, B, the shoulders and the triggers fire.",
+               "Each gamepad drives a 4004/482 joystick: the D-pad steers; A, B, the shoulders and the triggers "
+               "fire. Joystick 1 is GPIO port A (not while the PMD 32 is connected), joystick 2 port B. A gamepad "
+               "plugged in takes the first free joystick; Drives puts it on one for good.");
     check(b, IDC_JOY, "Joystick 4004/482", "The interface on the GPIO ports (the machine restarts)",
           pmd85session_get_int(s, "joystick", 1));
+    combo(b, IDC_PAD_LIST, "Gamepad", NULL, NULL, 0, -1);
+    combo(b, IDC_PAD_PLAYS, "Drives", NULL, choices, 3, 0);
     check(b, IDC_ANALOG, "Left stick steers", "The analog stick works as the joystick too, besides the D-pad",
           pmd85session_get_int(s, "analog_stick", 1));
-    child(b, L"STATIC", "No gamepads connected. Plug one in: it takes the first free joystick.",
-          SS_LEFT | SS_NOPREFIX, IDC_NOPADS, 0, b->y + S(4), b->w, S(18), pmd_ui_font());
-    for (int i = 0; i < MAX_PAD_ROWS; i++) {
-        child(b, L"STATIC", "", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, IDC_PAD_NAME + i, 0, b->y + S(4),
-              b->w - S(170), S(18), pmd_ui_font());
-        child(b, L"COMBOBOX", "", CBS_DROPDOWNLIST | WS_TABSTOP, IDC_PAD_COMBO + i, b->w - S(160), b->y, S(160),
-              S(200), pmd_ui_font());
-        b->y += S(28);
-    }
-    group(b, "Mouse 602",
-          "The pointer over the PMD's screen moves the mouse and its buttons are the mouse's (the middle one "
-          "presses both). PMD 85-1, -2, -2A, -3 and Consul 2717.");
+    buttons(b, ids, labels, 2, "Keys and gamepad buttons are mapped in the Controllers window.");
+    group_info(b, "Mouse 602", "The pointer over the PMD's screen moves the mouse.",
+               "The pointer over the PMD's screen moves the mouse and its buttons are the mouse's (the middle one "
+               "presses both). PMD 85-1, -2, -2A, -3 and Consul 2717.");
     check(b, IDC_MOUSE, "Mouse 602", "On port 8Ch (the machine restarts)", pmd85session_get_int(s, "mouse602", 0));
     check(b, IDC_HIDEPTR, "Hide the pointer over the screen", "PMD software draws its own",
           pmd85session_get_int(s, "mouse_hide_pointer", 1));
+}
+
+/* The Web UI's line says where it is, or why there is none. */
+static void refresh_web(void)
+{
+    const char *url = pmd85session_fujinet_webui_url(g_session);
+    SetDlgItemTextW(g_pages[4], IDC_WEB_STATE,
+                    pmd_w(pmd85session_fujinet_external(g_session) ? "The FujiNet is external."
+                          : pmd85session_fujinet_running(g_session) && url && *url ? url
+                          : "The FujiNet is not running."));
 }
 
 static void fujinet_page(Builder *b)
@@ -319,9 +409,9 @@ static void fujinet_page(Builder *b)
              "when this window closes.", pmd85session_becker_endpoint(s));
     group(b, "FujiNet", desc);
     check(b, IDC_FN_ENABLE, "Built-in FujiNet", NULL, pmd85session_get_int(s, "enable_fujinet", 1));
-    check(b, IDC_FN_EXT, "Use an external FujiNet", "A FujiNet running elsewhere, e.g. fujinet-pc on another machine",
+    check(b, IDC_FN_EXT, "Use external FujiNet", "A FujiNet running elsewhere, e.g. fujinet-pc on another machine",
           pmd85session_get_int(s, "fujinet_external", 0));
-    child(b, L"STATIC", "External FujiNet", SS_LEFT | SS_NOPREFIX, -1, 0, b->y + S(4), LABEL_W, S(18), pmd_ui_font());
+    child(b, L"STATIC", "Address:port", SS_LEFT | SS_NOPREFIX, -1, 0, b->y + S(4), LABEL_W, S(18), pmd_ui_font());
     e = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", pmd_w(pmd85session_get_str(s, "fujinet_external_addr", "")),
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, LABEL_W, b->y, b->w - LABEL_W, S(24),
                         b->page, (HMENU)(INT_PTR)IDC_FN_ADDR, GetModuleHandleW(NULL), NULL);
@@ -332,6 +422,25 @@ static void fujinet_page(Builder *b)
     child(b, L"STATIC", "", SS_LEFT | SS_NOPREFIX, IDC_FN_ADDR_NOTE, LABEL_W, b->y, b->w - LABEL_W, S(18),
           pmd_ui_font());
     b->y += S(22);
+
+    /* what the FujiNet menu has: its Web UI and its SD card's folder */
+    b->y += S(8);
+    child(b, L"STATIC", "Web UI", SS_LEFT | SS_NOPREFIX, -1, 0, b->y + S(5), LABEL_W, S(18), pmd_ui_font());
+    child(b, L"BUTTON", "Open", BS_PUSHBUTTON | WS_TABSTOP, IDC_WEBUI, LABEL_W, b->y, S(88), S(26), pmd_ui_font());
+    child(b, L"STATIC", "", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, IDC_WEB_STATE, LABEL_W + S(96), b->y + S(5),
+          b->w - LABEL_W - S(96), S(18), pmd_ui_font());
+    b->y += S(34);
+    {
+        const char *sd = pmd85session_sd_path(s);
+        if (sd && *sd) {
+            child(b, L"STATIC", "SD folder", SS_LEFT | SS_NOPREFIX, -1, 0, b->y + S(5), LABEL_W, S(18),
+                  pmd_ui_font());
+            child(b, L"BUTTON", "Open SD Folder", BS_PUSHBUTTON | WS_TABSTOP, IDC_SDFOLDER, LABEL_W, b->y, S(150),
+                  S(26), pmd_ui_font());
+            b->y += S(32);
+            note(b, sd, LABEL_W);
+        }
+    }
 }
 
 /* ---- what the controls do ----------------------------------------------------------- */
@@ -342,12 +451,32 @@ static void changed(HWND page, int id, int code)
     const int sel = (int)SendDlgItemMessageW(page, id, CB_GETCURSEL, 0, 0);
     const int on = checked(page, id);
 
-    if (id >= IDC_PAD_COMBO && id < IDC_PAD_COMBO + MAX_PAD_ROWS) {
-        if (code == CBN_SELCHANGE && !g_filling)
-            pmd85session_gamepad_assign(s, id - IDC_PAD_COMBO, sel - 1);   /* Automatic = -1 */
-        return;
-    }
     switch (id) {
+    case IDC_PAD_LIST:
+        if (code == CBN_SELCHANGE && !g_filling)
+            pad_show_plays();
+        break;
+    case IDC_PAD_PLAYS:
+        if (code == CBN_SELCHANGE && !g_filling) {
+            const int pad = (int)SendDlgItemMessageW(page, IDC_PAD_LIST, CB_GETCURSEL, 0, 0);
+            /* Automatic = -1; the list's "(joystick N)" follows at the next tick */
+            if (pad >= 0 && pad < pmd85session_gamepad_count(s))
+                pmd85session_gamepad_assign(s, pad, sel - 1);
+        }
+        break;
+    case IDC_OPEN_CONTROLLERS:
+        pmd_controllers_show(pmd_app_window(), s);
+        break;
+    case IDC_RESET_CONTROLS:
+        pmd85session_bindings_reset(s);
+        pmd_controllers_refresh();
+        break;
+    case IDC_WEBUI:
+        PostMessageW(pmd_app_window(), WM_COMMAND, IDM_FUJINET_WEBUI, 0);
+        break;
+    case IDC_SDFOLDER:
+        PostMessageW(pmd_app_window(), WM_COMMAND, IDM_SD_FOLDER, 0);
+        break;
     case IDC_MODEL:
         if (code == CBN_SELCHANGE && sel != pmd85session_model(s)) {
             pmd85session_set_model(s, sel);
@@ -475,7 +604,7 @@ static LRESULT CALLBACK page_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HDC dc = (HDC)wp;
         const int id = GetDlgCtrlID((HWND)lp);
         SetBkMode(dc, TRANSPARENT);
-        if (id == IDC_NOTE || id == IDC_NOPADS)
+        if (id == IDC_NOTE || id == IDC_WEB_STATE)
             SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
         if (id == IDC_FN_ADDR_NOTE)
             SetTextColor(dc, RGB(0xC0, 0x1C, 0x28));
@@ -484,6 +613,7 @@ static LRESULT CALLBACK page_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         if (pmd85session_gamepad_generation(g_session) != (unsigned)g_pad_gen)
             fill_pads();
+        refresh_web();
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -575,6 +705,11 @@ void pmd_prefs_show(HWND owner, pmd85session *session)
     g_tabs = CreateWindowExW(0, WC_TABCONTROLW, NULL, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS, 0, 0,
                              1, 1, g_win, (HMENU)(INT_PTR)IDC_TABS, inst, NULL);
     SendMessageW(g_tabs, WM_SETFONT, (WPARAM)pmd_ui_font(), FALSE);
+    /* the (i) icons' tooltips: wrapped, and up long enough to read */
+    g_tips = CreateWindowExW(0, TOOLTIPS_CLASSW, NULL, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0, g_win,
+                             NULL, inst, NULL);
+    SendMessageW(g_tips, TTM_SETMAXTIPWIDTH, 0, S(360));
+    SendMessageW(g_tips, TTM_SETDELAYTIME, TTDT_AUTOPOP, 30000);
     for (int i = 0; i < NPAGES; i++) {
         TCITEMW it;
         memset(&it, 0, sizeof it);
@@ -605,6 +740,7 @@ void pmd_prefs_show(HWND owner, pmd85session *session)
     }
     refresh_module();
     fill_pads();
+    refresh_web();
     SetTimer(g_pages[3], IDT_PADS, 500, NULL);
 
     /* the tabs round the tallest page, the window round the tabs */

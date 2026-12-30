@@ -681,6 +681,15 @@ void pmd_controllers_toggle(HWND owner, pmd85session *session)
     SetFocus(C.win);
 }
 
+void pmd_controllers_show(HWND owner, pmd85session *session)
+{
+    if (!C.win)
+        build(owner, session);
+    ShowWindow(C.win, SW_SHOW);
+    SetForegroundWindow(C.win);
+    SetFocus(C.win);
+}
+
 void pmd_controllers_refresh(void)
 {
     if (C.win && IsWindowVisible(C.win)) {

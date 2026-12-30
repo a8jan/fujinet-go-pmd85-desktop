@@ -58,12 +58,14 @@ From the [latest release](https://github.com/a8jan/fujinet-go-pmd85-desktop/rele
 - **PMD 32 disks**: Machine ▸ PMD 32 Disks, four drives, with write
   protection. The drive takes joystick port A.
 - **Gamepads** are picked up as they are plugged in and out, each driving a
-  4004/482 joystick (Preferences ▸ Input assigns them). The Controllers
-  window (below) binds keys and other pad buttons to the joysticks. The
+  4004/482 joystick (Preferences ▸ Input: pick a gamepad, then the
+  joystick it drives). The Controllers window (below, or Open Controllers
+  there) binds keys and other pad buttons to the joysticks. The
   Mouse 602 follows the host pointer over the screen.
 - **Video:** Colors is what the computer puts out (black and white, or the
   RGBM or ColorACE colour modification); Monitor is what it is shown on
-  (black and white, green, or colour). Aspect and scaling are there too.
+  (black and white, green, or colour); both are also View ▸ Colors and
+  View ▸ Monitor. Aspect ratio and scaling are there too.
 - **Audio:** the sound on or off, and the beeper's and the MIF 85's levels.
   At 100 % the two sound about as loud.
 
@@ -200,9 +202,10 @@ Or a BASIC listing typed into BASIC-G and run, with a screenshot:
 
 ## External FujiNet
 
-Preferences ▸ FujiNet ▸ Use an external FujiNet skips the built-in one and
+Preferences ▸ FujiNet ▸ Use external FujiNet skips the built-in one and
 connects the Becker port to a FujiNet elsewhere, e.g. fujinet-pc built for
-the COCO target, at the address you enter (`host:port`, 11532 by default).
+the COCO target, at the address you enter (Address:port, `host:port`, 11532
+by default).
 
 11532 and 11533 (web UI) are the pair booked for the PMD 85 in the FujiNet
 Go family's port table, so the app runs beside its siblings and a standalone
@@ -219,7 +222,7 @@ needs a firmware from 2026-12-10 on (511dfeebe).
 
 The Becker port is a TCP connection, so for debugging, `socat` can put a
 serial port in its path: the emulator connects to socat, and socat passes
-the bytes to a tty. Use an external FujiNet in Preferences, at
+the bytes to a tty. Use external FujiNet in Preferences, at
 `127.0.0.1:11532`, so the built-in one does not hold the port.
 
 - **fujinet-pc on a pseudo-terminal**, to test its serial path (what it uses

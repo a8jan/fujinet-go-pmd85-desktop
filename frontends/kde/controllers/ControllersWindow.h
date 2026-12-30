@@ -16,5 +16,7 @@ class MainWindow;
 
 /* Shows the one Controllers window (made on first use), or hides it. */
 void pmdControllersToggle(MainWindow *main, pmd85session *session);
+/* Shows it, or brings it to the front (Preferences' Open Controllers). */
+void pmdControllersShow(MainWindow *main, pmd85session *session);
 /* The session restarted or the model changed: let go and repaint. */
 void pmdControllersRefresh();

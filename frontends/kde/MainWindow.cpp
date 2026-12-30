@@ -730,6 +730,27 @@ QAction *MainWindow::radio(QMenu *menu, QActionGroup *group, const QString &labe
     return a;
 }
 
+void MainWindow::openWebUi()
+{
+    if (pmd85session_fujinet_external(m_session))
+        toast(QStringLiteral("FujiNet is external: use its own web UI"));
+    else if (!pmd85session_fujinet_running(m_session))
+        toast(QStringLiteral("The built-in FujiNet is not running"));
+    else
+        pmdFujinetConfigShow(m_session);
+}
+
+void MainWindow::openSdFolder()
+{
+    const char *path = pmd85session_sd_path(m_session);
+    if (!path || !*path) {
+        toast(QStringLiteral("No FujiNet SD folder"));
+        return;
+    }
+    QDir().mkpath(QString::fromUtf8(path));
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromUtf8(path)));
+}
+
 void MainWindow::buildMenus()
 {
     pmd85session *s = m_session;
@@ -838,14 +859,7 @@ void MainWindow::buildMenus()
 
     /* ---- FujiNet ---- */
     QMenu *fujinet = menuBar()->addMenu(QStringLiteral("FujiNet"));
-    fujinet->addAction(QStringLiteral("FujiNet Web UI"), this, [this] {
-        if (pmd85session_fujinet_external(m_session))
-            toast(QStringLiteral("FujiNet is external: use its own web UI"));
-        else if (!pmd85session_fujinet_running(m_session))
-            toast(QStringLiteral("The built-in FujiNet is not running"));
-        else
-            pmdFujinetConfigShow(m_session);
-    });
+    fujinet->addAction(QStringLiteral("FujiNet Web UI"), this, &MainWindow::openWebUi);
     fujinet->addAction(QStringLiteral("Console Log"), this, [this] {
         if (pmd85session_fujinet_external(m_session))
             toast(QStringLiteral("FujiNet is external: see its own console"));
@@ -855,15 +869,7 @@ void MainWindow::buildMenus()
     m_fujinetRestart = fujinet->addAction(QStringLiteral("Restart FujiNet"), this,
                                           &MainWindow::fujinetRestart);
     fujinet->addAction(QStringLiteral("Import to SD Card\u2026"), this, &MainWindow::importToSd);
-    fujinet->addAction(QStringLiteral("Open SD Folder"), this, [this] {
-        const char *path = pmd85session_sd_path(m_session);
-        if (!path || !*path) {
-            toast(QStringLiteral("No FujiNet SD folder"));
-            return;
-        }
-        QDir().mkpath(QString::fromUtf8(path));
-        QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromUtf8(path)));
-    });
+    fujinet->addAction(QStringLiteral("Open SD Folder"), this, &MainWindow::openSdFolder);
 
     /* ---- Settings, Help ---- */
     QMenu *settings = menuBar()->addMenu(QStringLiteral("Settings"));

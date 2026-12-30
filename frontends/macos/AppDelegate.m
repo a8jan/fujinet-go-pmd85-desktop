@@ -1002,17 +1002,15 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     /* View */
     NSMenu *view = [self topMenu:@"View" in:bar];
     {
-        /* the computer's colours, then the monitor; a disabled item heads
-         * each (section headers are macOS 14) */
+        /* the computer's colours, and the monitor it is shown on: a submenu
+         * each, as in the KDE app */
         NSMenu *colors = [self submenu:@"Colors" of:view].submenu;
-        [colors addItemWithTitle:@"Colors" action:NULL keyEquivalent:@""];
         [self radio:colors action:@selector(selectColor:) names:pmd85session_signal_name];
-        [colors addItem:[NSMenuItem separatorItem]];
-        [colors addItemWithTitle:@"Monitor" action:NULL keyEquivalent:@""];
-        [self radio:colors action:@selector(selectMonitor:) names:pmd85session_monitor_name];
         [colors addItem:[NSMenuItem separatorItem]];
         [colors addItem:[self item:@"Next Colors" action:@selector(nextColor:) key:@"c"
                          modifiers:cmdShift]];
+        NSMenu *monitor = [self submenu:@"Monitor" of:view].submenu;
+        [self radio:monitor action:@selector(selectMonitor:) names:pmd85session_monitor_name];
     }
     [view addItem:[NSMenuItem separatorItem]];
     NSMenuItem *fs = [view addItemWithTitle:@"Enter Full Screen"

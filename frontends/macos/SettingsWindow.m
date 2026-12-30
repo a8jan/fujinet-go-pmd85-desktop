@@ -32,6 +32,8 @@ static NSString *str(const char *s)
     return s ? ([NSString stringWithUTF8String:s] ?: @"") : @"";
 }
 
+NSString *const PmdInfoIcon = @"PmdInfoIcon";
+
 static BOOL is(NSString *key, const char *name)
 {
     return !strcmp(key.UTF8String, name);
@@ -79,6 +81,33 @@ static BOOL is(NSString *key, const char *name)
     FujiSettingsForm *form = [super form];
     form.wide = YES;
     return form;
+}
+
+/* The short hint under a control, and an ⓘ whose tooltip has the whole of
+ * it. Note-styled as the form's own notes, as wide as their column less the
+ * icon (FIELD_W in settings/SettingsForm.m). */
+#define INFO_NOTE_W 380.0
+
+- (NSGridRow *)addNote:(NSString *)text info:(NSString *)info into:(FujiSettingsForm *)form
+{
+    NSTextField *note = [NSTextField wrappingLabelWithString:text];
+    note.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    note.textColor = NSColor.secondaryLabelColor;
+    note.selectable = NO;
+    note.preferredMaxLayoutWidth = INFO_NOTE_W;
+    [note.widthAnchor constraintLessThanOrEqualToConstant:INFO_NOTE_W].active = YES;
+    NSImageView *icon = [NSImageView imageViewWithImage:
+        [NSImage imageWithSystemSymbolName:@"info.circle" accessibilityDescription:@"More"]];
+    icon.identifier = PmdInfoIcon;
+    icon.contentTintColor = NSColor.secondaryLabelColor;
+    icon.toolTip = info;
+    NSStackView *both = [NSStackView stackViewWithViews:@[ note, icon ]];
+    both.spacing = 4;
+    both.alignment = NSLayoutAttributeTop;
+    NSGridRow *row = [form addLabel:nil control:both];
+    row.rowAlignment = NSGridRowAlignmentNone;       /* a stack has no baseline */
+    if (row.topPadding == 10.0) row.topPadding = 5.0;   /* a note's gap, not a control's */
+    return row;
 }
 
 - (NSButton *)box:(NSString *)title key:(NSString *)key fallback:(int)def
@@ -217,8 +246,10 @@ static BOOL is(NSString *key, const char *name)
     _signal = FujiSettingsPopUp(FujiSettingsNames(pmd85session_signal_name),
                                 pmd85session_video_signal(s), self, @selector(signalChanged:));
     [form addLabel:@"Colors" control:_signal];
-    [form addNote:@"What the computer puts out: the stock black-and-white picture (full and half "
-                  @"bright, blinking), or the RGBM or ColorACE color modification (Cmd+Shift+C)."];
+    [self addNote:@"The computer's output: black-and-white, RGBM or ColorACE (Cmd+Shift+C)."
+             info:@"What the computer puts out: the stock black-and-white picture (full and half "
+                  @"bright, blinking), or the RGBM or ColorACE color modification. Cmd+Shift+C "
+                  @"steps through them." into:form];
     _monitor = FujiSettingsPopUp(FujiSettingsNames(pmd85session_monitor_name),
                                  pmd85session_monitor(s), self, @selector(monitorChanged:));
     [form addLabel:@"Monitor" control:_monitor];
@@ -229,8 +260,9 @@ static BOOL is(NSString *key, const char *name)
                                                   key:@"aspect_mode" fallback:PMD85SESSION_ASPECT_TV]];
     [form addLabel:@"Scaling" control:[self popUp:@[ @"Sharp", @"Nearest", @"Smooth" ]
                                              key:@"scaling" fallback:PMD_SCALING_SHARP]];
-    [form addNote:@"Sharp: even, crisp pixels at any size. Nearest: crisp, uneven. Smooth: soft. "
-                  @"(Integer scale is always crisp.)"];
+    [self addNote:@"Sharp: even, crisp pixels at any size."
+             info:@"Sharp: even, crisp pixels at any size. Nearest: crisp, uneven. Smooth: soft. "
+                  @"(Integer scale is always crisp.)" into:form];
     [form addNote:@"These apply at once."];
     return form;
 }
@@ -304,32 +336,36 @@ static BOOL is(NSString *key, const char *name)
 {
     FujiSettingsForm *form = [self form];
     [form addHeading:@"Keyboard"];
+    [self addNote:@"F1\u2013F12 are K0\u2013K11; Esc and Control are STOP."
+             info:@"F1\u2013F12 are K0\u2013K11 (FujiNet CONFIG starts with K10 = F11: if the Mac "
+                  @"takes F11 to show the desktop, turn that off in System Settings \u25B8 Keyboard "
+                  @"\u25B8 Keyboard Shortcuts, or press Fn+F11). Esc and Control are STOP, Tab is "
+                  @"C-D, ` is WRK, Page Up/Down are RCL/CLR. The app's keys are Command ones: "
+                  @"Cmd+R RESET, Cmd+Shift+R cold restart, Cmd+Shift+C colors, Cmd+T the tape, "
+                  @"Cmd+P play/stop, Cmd+V paste, Option+F9 or Cmd+J the Controllers window, "
+                  @"Option+F12 or Cmd+D the debugger." into:form];
     [form addLabel:@"Keys" control:[self popUp:@[ @"Positional", @"Natural" ] key:@"key_mode"
                                       fallback:PMD85SESSION_KEYS_POSITIONAL]];
-    [form addNote:@"Positional: each key is the PMD key in its place, on any layout. Natural: a key "
+    [self addNote:@"Positional: keys by their place. Natural: by the character they type."
+             info:@"Positional: each key is the PMD key in its place, on any layout. Natural: a key "
                   @"types the character it types on the Mac (the PMD's Shift as that needs); keys "
                   @"with no character go by place. Edit \u25B8 Paste (Cmd+V) types the clipboard; "
-                  @"any key stops it."];
+                  @"any key stops it." into:form];
     [form addLabel:nil control:[self box:@"Swap Z and Y" key:@"exchange_zy" fallback:1]];
     [form addNote:@"Positional keys: on for a QWERTY keyboard, off for QWERTZ."];
     [form addLabel:nil control:[self box:@"Numeric keypad types digits and operators"
                                      key:@"numpad" fallback:1]];
     [form addNote:@"These two restart the PMD."];
-    [form addNote:@"F1\u2013F12 are K0\u2013K11 (FujiNet CONFIG starts with K10 = F11: if the Mac "
-                  @"takes F11 to show the desktop, turn that off in System Settings \u25B8 Keyboard "
-                  @"\u25B8 Keyboard Shortcuts, or press Fn+F11). Esc and Control are STOP, Tab is "
-                  @"C-D, ` is WRK, Page Up/Down are RCL/CLR. The app's keys are Command ones: "
-                  @"Cmd+R RESET, Cmd+Shift+R cold restart, Cmd+Shift+C colors, Cmd+T the tape, "
-                  @"Cmd+P play/stop, Option+F9 or Cmd+J the Controllers window, Option+F12 or "
-                  @"Cmd+D the debugger."];
 
     [form addHeading:@"Gamepads"];
     [form addLabel:nil control:[self box:@"Joystick 4004/482" key:@"joystick" fallback:1]];
-    [form addNote:@"The interface on the GPIO ports (the PMD restarts). Joystick 1 is GPIO port A "
-                  @"(not while the PMD 32 is connected), joystick 2 port B."];
+    [form addNote:@"The interface on the GPIO ports (the PMD restarts)."];
     [self addPads:@[ @"Automatic", @"Joystick 1", @"Joystick 2" ] label:@"Drives" into:form];
-    [form addNote:@"A gamepad's D-pad steers; A, B, the shoulders and the triggers fire. Plugged "
-                  @"in, it takes the first free joystick."];
+    [self addNote:@"The D-pad steers; A, B, the shoulders and the triggers fire."
+             info:@"Each gamepad drives a joystick: the D-pad steers; A, B, the shoulders and the "
+                  @"triggers fire. Joystick 1 is GPIO port A (not while the PMD 32 is connected), "
+                  @"joystick 2 port B. A gamepad plugged in takes the first free joystick; Drives "
+                  @"puts it on one for good." into:form];
     [form addLabel:nil control:[self box:@"Left stick steers" key:@"analog_stick" fallback:1]];
     [form addNote:@"The analog stick works as the joystick too, besides the D-pad."];
     [form beginGroup];
@@ -337,11 +373,13 @@ static BOOL is(NSString *key, const char *name)
 
     [form addHeading:@"Mouse 602"];
     [form addLabel:nil control:[self box:@"Mouse 602 on port 8Ch" key:@"mouse602" fallback:0]];
-    [form addNote:@"The pointer over the PMD's screen moves the mouse and its buttons are the "
+    [self addNote:@"The pointer over the PMD's screen moves the mouse."
+             info:@"The pointer over the PMD's screen moves the mouse and its buttons are the "
                   @"mouse's (the middle one presses both). PMD 85-1, -2, -2A, -3 and Consul 2717; "
-                  @"the PMD restarts."];
+                  @"the PMD restarts." into:form];
     [form addLabel:nil control:[self box:@"Hide the pointer over the screen"
                                      key:@"mouse_hide_pointer" fallback:1]];
+    [form addNote:@"PMD software draws its own."];
     return form;
 }
 
@@ -351,9 +389,9 @@ static BOOL is(NSString *key, const char *name)
 {
     FujiSettingsForm *form = [self form];
     [form addHeading:@"FujiNet"];
-    [form addLabel:nil control:[self box:@"Enable FujiNet" key:@"enable_fujinet" fallback:1]];
-    [form addNote:[NSString stringWithFormat:@"The built-in one. The PMD talks DriveWire to FujiNet "
-                      @"through a Becker port, now %@.", str(pmd85session_becker_endpoint(_session))]];
+    [form addLabel:nil control:[self box:@"Built-in FujiNet" key:@"enable_fujinet" fallback:1]];
+    [form addNote:[NSString stringWithFormat:@"The PMD talks DriveWire to FujiNet through a Becker "
+                      @"port, now %@.", str(pmd85session_becker_endpoint(_session))]];
     [form beginGroup];
     [self addExternal:@"127.0.0.1:11532" into:form];
     [form addNote:@"Where the other FujiNet listens, e.g. fujinet-pc on another machine: its [BOIP] "

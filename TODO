@@ -71,6 +71,22 @@ Upstream
 
 Done
 ----
+- (2026-12-30) One Settings content on all four frontends (GNOME, KDE,
+  Windows Preferences and the macOS Settings): the gamepads as one Gamepad
+  picker ("Name (joystick 1)") and a Drives picker, as in the siblings, in
+  place of a row per pad; Open Controllers and Reset Controls on Input; the
+  Web UI (with where it is) and Open SD Folder on FujiNet; the labels
+  Aspect ratio, Beeper, MIF 85, Built-in FujiNet, Use external FujiNet,
+  Address:port. Hints longer than two sentences are cut to one, the whole
+  of each behind an info icon's tooltip (Colors, Scaling, the keyboard's
+  keys, Keys, Gamepads, Mouse 602). The View menu has Colors and Monitor as
+  two submenus everywhere, as KDE had (the Mac's and GNOME's were one
+  submenu, Windows' under View ▸ Picture). Each frontend's Controllers
+  window got a show call beside its toggle (Open Controllers only opens).
+  Checked: KDE's pages grabbed by kde_test; macOS by settings_test on CI
+  (also: six info icons, each with its whole hint); GNOME and Windows build.
+  To try: the tooltips and the buttons on GNOME, KDE and Windows, and the
+  Mac.
 - (2026-12-30) macOS Settings window laid out again, after Thomas's change
   in every sibling (28 Dec): panes chosen from a toolbar (Machine, Video,
   Audio, Input, FujiNet), each an aligned form, the window as tall as the
@@ -85,9 +101,6 @@ Done
   no help pages). settings_test checks every pane's layout and leaves
   pictures, which macos.yml uploads (macos-settings-pictures). Built only on
   CI; to try on the Mac.
-  Next: the GNOME, KDE and Windows Preferences to match its pages (the
-  gamepad picker, the new buttons); shorter hints on the Input page, the
-  rest behind an info icon shown on hover.
 - (2026-12-30) Windows Controllers window: the right button pressed while
   the left one holds a stick fires and keeps the stick over. The second
   press took the mouse capture again, and the WM_CAPTURECHANGED that sends

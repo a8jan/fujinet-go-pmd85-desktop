@@ -18,6 +18,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -29,6 +30,7 @@
 
 #include "DisplayView.h"
 #include "MainWindow.h"
+#include "controllers/ControllersWindow.h"
 
 static QStringList names(const char *(*name_at)(int))
 {
@@ -53,7 +55,35 @@ static QWidget *page(QVBoxLayout **out)
     return scroll;
 }
 
-static QFormLayout *group(QVBoxLayout *v, const QString &title, const QString &desc = QString())
+/* An (i) whose tooltip is the whole of a hint cut short. */
+static QLabel *infoIcon(const QString &text)
+{
+    auto *l = new QLabel;
+    const int size = l->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, l);
+    const QIcon icon = QIcon::fromTheme(QStringLiteral("dialog-information"),
+                                        l->style()->standardIcon(QStyle::SP_MessageBoxInformation));
+    l->setPixmap(icon.pixmap(size, size));
+    l->setToolTip(text);
+    l->setAlignment(Qt::AlignTop);
+    return l;
+}
+
+/* A text and the (i) after it, when there is more to say. */
+static QWidget *withInfo(QLabel *text, const QString &info)
+{
+    if (info.isEmpty())
+        return text;
+    auto *both = new QWidget;
+    auto *h = new QHBoxLayout(both);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(4);
+    h->addWidget(text, 1);
+    h->addWidget(infoIcon(info), 0, Qt::AlignTop);
+    return both;
+}
+
+static QFormLayout *group(QVBoxLayout *v, const QString &title, const QString &desc = QString(),
+                          const QString &info = QString())
 {
     auto *box = new QGroupBox(title);
     auto *form = new QFormLayout(box);
@@ -61,7 +91,7 @@ static QFormLayout *group(QVBoxLayout *v, const QString &title, const QString &d
     if (!desc.isEmpty()) {
         auto *l = new QLabel(desc);
         l->setWordWrap(true);
-        form->addRow(l);
+        form->addRow(withInfo(l, info));
     }
     v->addWidget(box);
     return form;
@@ -80,7 +110,8 @@ static QLabel *noteLabel(const QString &text)
 }
 
 /* an option with its note right under it */
-static QWidget *withNote(QWidget *w, const QString &text, int indent = 0)
+static QWidget *withNote(QWidget *w, const QString &text, int indent = 0,
+                         const QString &info = QString())
 {
     if (text.isEmpty())
         return w;
@@ -91,7 +122,7 @@ static QWidget *withNote(QWidget *w, const QString &text, int indent = 0)
     v->addWidget(w);
     QLabel *l = noteLabel(text);
     l->setContentsMargins(indent, 0, 0, 0);
-    v->addWidget(l);
+    v->addWidget(withInfo(l, info));
     return box;
 }
 
@@ -113,12 +144,12 @@ QCheckBox *SettingsDialog::check(QFormLayout *form, const QString &title, const 
 }
 
 QComboBox *SettingsDialog::combo(QFormLayout *form, const QString &title, const QString &n,
-                                 const QStringList &items, int selected)
+                                 const QStringList &items, int selected, const QString &info)
 {
     auto *c = new QComboBox;
     c->addItems(items);
     c->setCurrentIndex(selected);
-    form->addRow(title, withNote(c, n));
+    form->addRow(title, withNote(c, n, 0, info));
     return c;
 }
 
@@ -171,6 +202,7 @@ SettingsDialog::SettingsDialog(MainWindow *main, pmd85session *session)
     connect(&m_padTimer, &QTimer::timeout, this, [this] {
         if (pmd85session_gamepad_generation(m_session) != m_padGen)
             fillPads();
+        refreshWebUi();
     });
     m_padTimer.start(500);
 }
@@ -274,10 +306,11 @@ QWidget *SettingsDialog::videoPage()
     QFormLayout *g = group(v, QStringLiteral("Picture"));
 
     m_signal = combo(g, QStringLiteral("Colors"),
+                     QStringLiteral("The computer's output: black-and-white, RGBM or ColorACE (Alt+C)"),
+                     names(pmd85session_signal_name), pmd85session_video_signal(s),
                      QStringLiteral("What the computer puts out: the stock black-and-white picture (full "
                                     "and half bright, blinking), or the RGBM or ColorACE color "
-                                    "modification (Alt+C)"),
-                     names(pmd85session_signal_name), pmd85session_video_signal(s));
+                                    "modification. Alt+C steps through them."));
     connect(m_signal, &QComboBox::currentIndexChanged, this, [this](int i) {
         pmd85session_set_video_signal(m_session, i);
         m_main->syncMenu();
@@ -290,7 +323,7 @@ QWidget *SettingsDialog::videoPage()
         pmd85session_set_monitor(m_session, i);
         m_main->syncMenu();
     });
-    QComboBox *aspect = combo(g, QStringLiteral("Aspect"), QString(),
+    QComboBox *aspect = combo(g, QStringLiteral("Aspect ratio"), QString(),
                               { QStringLiteral("TV (4:3)"), QStringLiteral("Square pixels"),
                                 QStringLiteral("Integer scale") },
                               pmd85session_get_int(s, "aspect_mode", Pmd85AspectTv43));
@@ -299,10 +332,11 @@ QWidget *SettingsDialog::videoPage()
         m_main->applyDisplay();
     });
     QComboBox *scaling = combo(g, QStringLiteral("Scaling"),
-                               QStringLiteral("Sharp: even, crisp pixels at any size. Nearest: crisp, "
-                                              "uneven. Smooth: soft. (Integer scale is always crisp.)"),
+                               QStringLiteral("Sharp: even, crisp pixels at any size"),
                                { QStringLiteral("Sharp"), QStringLiteral("Nearest"), QStringLiteral("Smooth") },
-                               pmd85session_get_int(s, "scaling", Pmd85ScalingSharp));
+                               pmd85session_get_int(s, "scaling", Pmd85ScalingSharp),
+                               QStringLiteral("Sharp: even, crisp pixels at any size. Nearest: crisp, "
+                                              "uneven. Smooth: soft. (Integer scale is always crisp.)"));
     connect(scaling, &QComboBox::currentIndexChanged, this, [this](int i) {
         pmd85session_set_int(m_session, "scaling", i);
         m_main->applyDisplay();
@@ -329,13 +363,13 @@ QWidget *SettingsDialog::audioPage()
         if (pmd85session_set_audio_enabled(m_session, on ? 1 : 0) != 0)
             m_main->toast(QString::fromUtf8(pmd85session_last_error(m_session)));
     });
-    m_beeper = level(g, QStringLiteral("Beeper volume"), pmd85session_beeper_level(s));
+    m_beeper = level(g, QStringLiteral("Beeper"), pmd85session_beeper_level(s));
     note(g, QStringLiteral("The speaker, and the tape"));
 
     QFormLayout *mif = group(v, QStringLiteral("MIF 85"));
     QCheckBox *mifBox = check(mif, QStringLiteral("MIF 85 music interface"),
                               QStringLiteral("SAA1099 sound on ports ECh-EFh (the machine restarts)"), mifOn);
-    m_mif85 = level(mif, QStringLiteral("MIF 85 volume"), pmd85session_mif85_level(s));
+    m_mif85 = level(mif, QStringLiteral("MIF 85"), pmd85session_mif85_level(s));
     m_mif85->setEnabled(mifOn);
     connect(mifBox, &QCheckBox::toggled, this, [this](bool on) {
         pmd85session_set_peripheral(m_session, "mif85", on ? 1 : 0);
@@ -352,39 +386,45 @@ QWidget *SettingsDialog::audioPage()
 
 /* ---- Input ------------------------------------------------------------------------ */
 
-/* The rows anew from the session's pads (on open and whenever the pads or
- * their joysticks changed). */
+/* The pad list anew from the session's pads, "Name (joystick 1)": on open, and
+ * from the timer when the pads or their joysticks changed -- never from the
+ * list's own signal. */
 void SettingsDialog::fillPads()
 {
     const int n = pmd85session_gamepad_count(m_session);
-    const unsigned avail = pmd85session_joysticks(m_session);
+    const int keep = m_padList->currentIndex();
 
-    m_filling = true;
     m_padGen = pmd85session_gamepad_generation(m_session);
-    while (m_padForm->rowCount() > 0)
-        m_padForm->removeRow(0);
-    if (n == 0) {
-        m_padForm->addRow(noteLabel(QStringLiteral("No gamepads connected. Plug one in: it takes the "
-                                                   "first free joystick.")));
+    {
+        const QSignalBlocker block(m_padList);
+        m_padList->clear();
+        for (int i = 0; i < n; i++) {
+            char name[96] = "";
+            const int port = pmd85session_gamepad_effective_port(m_session, i);
+            pmd85session_gamepad_name(m_session, i, name, sizeof name);
+            const QString title = *name ? QString::fromUtf8(name) : QStringLiteral("Gamepad");
+            m_padList->addItem(port >= 0 ? QStringLiteral("%1 (joystick %2)").arg(title).arg(port + 1)
+                                         : QStringLiteral("%1 (unused)").arg(title));
+        }
+        if (n == 0)
+            m_padList->addItem(QStringLiteral("No gamepads connected"));
+        m_padList->setCurrentIndex(keep >= 0 && keep < n ? keep : 0);
     }
-    for (int i = 0; i < n; i++) {
-        char name[96];
-        const int port = pmd85session_gamepad_effective_port(m_session, i);
-        pmd85session_gamepad_name(m_session, i, name, sizeof name);
-        auto *c = new QComboBox;
-        c->addItems({ QStringLiteral("Automatic"), QStringLiteral("Joystick 1"), QStringLiteral("Joystick 2") });
-        c->setCurrentIndex(pmd85session_gamepad_assignment(m_session, i) + 1);
-        c->setToolTip(port >= 0 ? QStringLiteral("Drives joystick %1").arg(port + 1)
-                      : avail ? QStringLiteral("Not used: no joystick free")
-                              : QStringLiteral("Not used: the joystick interface is off"));
-        connect(c, &QComboBox::currentIndexChanged, this, [this, i](int sel) {
-            if (m_filling) return;
-            /* Automatic = -1, Joystick N = N - 1 */
-            pmd85session_gamepad_assign(m_session, i, sel - 1);
-        });
-        m_padForm->addRow(QString::fromUtf8(name), withNote(c, c->toolTip()));
-    }
-    m_filling = false;
+    m_padList->setEnabled(n > 0);
+    m_padPlays->setEnabled(n > 0);
+    padShowPlays();
+}
+
+/* Drives shows what the chosen pad is set to. */
+void SettingsDialog::padShowPlays()
+{
+    const int pad = m_padList->currentIndex();
+    int port = pad >= 0 && pad < pmd85session_gamepad_count(m_session)
+             ? pmd85session_gamepad_assignment(m_session, pad) : -1;
+    if (port > 1)
+        port = -1;
+    const QSignalBlocker block(m_padPlays);
+    m_padPlays->setCurrentIndex(port + 1);
 }
 
 QWidget *SettingsDialog::inputPage()
@@ -394,15 +434,17 @@ QWidget *SettingsDialog::inputPage()
     QWidget *pg = page(&v);
 
     QFormLayout *k = group(v, QStringLiteral("Keyboard"),
+        QStringLiteral("F1\u2013F12 are K0\u2013K11; Esc and Ctrl are STOP."),
         QStringLiteral("F1\u2013F12 are K0\u2013K11, Esc and Ctrl are STOP, Tab is C-D, ` is WRK, "
                        "PgUp/PgDn are RCL/CLR. The app's keys: Alt+F fullscreen, Alt+C colors, "
                        "Alt+T tape browser, Alt+P tape play/stop, Alt+V paste, Alt+F5 RESET, "
-                       "Alt+Shift+F5 cold restart, Alt+F9 Controllers."));
+                       "Alt+Shift+F5 cold restart, Alt+F9 Controllers, Alt+F12 debugger."));
     QComboBox *mode = combo(k, QStringLiteral("Keys"),
+        QStringLiteral("Positional: keys by their place. Natural: by the character they type."),
+        { QStringLiteral("Positional"), QStringLiteral("Natural") }, pmd85session_key_mode(s),
         QStringLiteral("Positional: each key is the PMD key in its place, on any layout. Natural: a "
                        "key types the character it types here (the PMD's Shift as that needs); keys "
-                       "with no character go by place."),
-        { QStringLiteral("Positional"), QStringLiteral("Natural") }, pmd85session_key_mode(s));
+                       "with no character go by place. Alt+V types the clipboard; any key stops it."));
     connect(mode, &QComboBox::currentIndexChanged, this,
             [this](int i) { pmd85session_set_key_mode(m_session, i); });
     /* read when the machine is built: stored, and a cold restart */
@@ -413,32 +455,58 @@ QWidget *SettingsDialog::inputPage()
         });
     };
     keyboard(check(k, QStringLiteral("Swap Z and Y"),
-                   QStringLiteral("Positional keys: on for a QWERTY keyboard (the PMD's is QWERTZ), "
-                                  "off for a QWERTZ one"),
+                   QStringLiteral("Positional keys: on for a QWERTY keyboard, off for QWERTZ"),
                    pmd85session_get_int(s, "exchange_zy", 1)), "exchange_zy");
     keyboard(check(k, QStringLiteral("Numeric keypad"),
                    QStringLiteral("Type digits and operators from the keypad"),
                    pmd85session_get_int(s, "numpad", 1)), "numpad");
 
     QFormLayout *pads = group(v, QStringLiteral("Gamepads"),
-        QStringLiteral("Each drives a 4004/482 joystick: the D-pad steers, A, B, the shoulders and "
-                       "the triggers fire. Joystick 1 is GPIO port A (not while the PMD 32 is "
-                       "connected), joystick 2 port B. The Controllers window (Alt+F9) binds keys "
-                       "and other buttons to them."));
+        QStringLiteral("The D-pad steers; A, B, the shoulders and the triggers fire."),
+        QStringLiteral("Each gamepad drives a 4004/482 joystick: the D-pad steers; A, B, the "
+                       "shoulders and the triggers fire. Joystick 1 is GPIO port A (not while the "
+                       "PMD 32 is connected), joystick 2 port B. A gamepad plugged in takes the "
+                       "first free joystick; Drives puts it on one for good."));
     QCheckBox *joy = check(pads, QStringLiteral("Joystick 4004/482"),
                            QStringLiteral("The interface on the GPIO ports (the machine restarts)"),
                            pmd85session_get_int(s, "joystick", 1));
+    m_padList = new QComboBox;
+    pads->addRow(QStringLiteral("Gamepad"), m_padList);
+    m_padPlays = new QComboBox;
+    m_padPlays->addItems({ QStringLiteral("Automatic"), QStringLiteral("Joystick 1"),
+                           QStringLiteral("Joystick 2") });
+    pads->addRow(QStringLiteral("Drives"), m_padPlays);
+    fillPads();
+    connect(m_padList, &QComboBox::currentIndexChanged, this, [this] { padShowPlays(); });
+    connect(m_padPlays, &QComboBox::currentIndexChanged, this, [this](int sel) {
+        const int pad = m_padList->currentIndex();
+        if (pad < 0 || pad >= pmd85session_gamepad_count(m_session))
+            return;
+        /* Automatic = -1, Joystick N = N - 1; the list follows at the next tick */
+        pmd85session_gamepad_assign(m_session, pad, sel - 1);
+    });
     QCheckBox *analog = check(pads, QStringLiteral("Left stick steers"),
                               QStringLiteral("The analog stick works as the joystick too, besides the D-pad"),
                               pmd85session_get_int(s, "analog_stick", 1));
     connect(analog, &QCheckBox::toggled, this,
             [this](bool on) { pmd85session_set_int(m_session, "analog_stick", on ? 1 : 0); });
     {
-        auto *holder = new QWidget;
-        m_padForm = new QFormLayout(holder);
-        m_padForm->setContentsMargins(0, 0, 0, 0);
-        pads->addRow(holder);
-        fillPads();
+        auto *open = new QPushButton(QStringLiteral("Open Controllers"));
+        auto *reset = new QPushButton(QStringLiteral("Reset Controls"));
+        reset->setToolTip(QStringLiteral("Every key and button back to its default"));
+        auto *row = new QWidget;
+        auto *h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->addWidget(open);
+        h->addWidget(reset);
+        h->addStretch(1);
+        pads->addRow(withNote(row, QStringLiteral("Keys and gamepad buttons are mapped in the "
+                                                  "Controllers window.")));
+        connect(open, &QPushButton::clicked, this, [this] { pmdControllersShow(m_main, m_session); });
+        connect(reset, &QPushButton::clicked, this, [this] {
+            pmd85session_bindings_reset(m_session);
+            pmdControllersRefresh();
+        });
     }
     connect(joy, &QCheckBox::toggled, this, [this](bool on) {
         pmd85session_set_peripheral(m_session, "joystick", on ? 1 : 0);
@@ -446,6 +514,7 @@ QWidget *SettingsDialog::inputPage()
     });
 
     QFormLayout *m = group(v, QStringLiteral("Mouse 602"),
+        QStringLiteral("The pointer over the PMD's screen moves the mouse."),
         QStringLiteral("The pointer over the PMD's screen moves the mouse and its buttons are the "
                        "mouse's (the middle one presses both). PMD 85-1, -2, -2A, -3 and Consul 2717."));
     QCheckBox *mouse = check(m, QStringLiteral("Mouse 602"),
@@ -483,14 +552,14 @@ QWidget *SettingsDialog::fujinetPage()
     };
     session(check(g, QStringLiteral("Built-in FujiNet"), QString(),
                   pmd85session_get_int(s, "enable_fujinet", 1)), "enable_fujinet");
-    QCheckBox *ext = check(g, QStringLiteral("Use an external FujiNet"),
+    QCheckBox *ext = check(g, QStringLiteral("Use external FujiNet"),
                            QStringLiteral("A FujiNet running elsewhere, e.g. fujinet-pc on another machine"),
                            pmd85session_get_int(s, "fujinet_external", 0));
     session(ext, "fujinet_external");
     m_addr = new QLineEdit(QString::fromUtf8(pmd85session_get_str(s, "fujinet_external_addr", "")));
     m_addr->setPlaceholderText(QStringLiteral("host:port"));
     m_addr->setEnabled(ext->isChecked());
-    g->addRow(QStringLiteral("External FujiNet"), m_addr);
+    g->addRow(QStringLiteral("Address:port"), m_addr);
     connect(ext, &QCheckBox::toggled, m_addr, &QWidget::setEnabled);
     connect(m_addr, &QLineEdit::textChanged, this, [this](const QString &text) {
         char host[64];
@@ -507,6 +576,41 @@ QWidget *SettingsDialog::fujinetPage()
         if (pmd85session_get_int(m_session, "fujinet_external", 0))
             m_sessionDirty = true;
     });
+
+    /* what the FujiNet menu has: its Web UI and its SD card's folder */
+    QFormLayout *more = group(v, QString());
+    {
+        auto *open = new QPushButton(QStringLiteral("Open"));
+        m_webState = noteLabel(QString());
+        auto *row = new QWidget;
+        auto *h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->addWidget(open);
+        h->addWidget(m_webState, 1);
+        more->addRow(QStringLiteral("Web UI"), row);
+        connect(open, &QPushButton::clicked, m_main, &MainWindow::openWebUi);
+        refreshWebUi();
+    }
+    if (const char *sd = pmd85session_sd_path(s); sd && *sd) {
+        auto *open = new QPushButton(QStringLiteral("Open SD Folder"));
+        auto *row = new QWidget;
+        auto *h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->addWidget(open);
+        h->addStretch(1);
+        more->addRow(QStringLiteral("SD folder"), withNote(row, QString::fromUtf8(sd)));
+        connect(open, &QPushButton::clicked, m_main, &MainWindow::openSdFolder);
+    }
     v->addStretch(1);
     return pg;
+}
+
+void SettingsDialog::refreshWebUi()
+{
+    if (!m_webState)
+        return;
+    const char *url = pmd85session_fujinet_webui_url(m_session);
+    m_webState->setText(pmd85session_fujinet_external(m_session) ? QStringLiteral("The FujiNet is external.")
+                        : pmd85session_fujinet_running(m_session) && url && *url ? QString::fromUtf8(url)
+                        : QStringLiteral("The FujiNet is not running."));
 }

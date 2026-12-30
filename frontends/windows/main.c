@@ -909,7 +909,7 @@ static HMENU radio_menu(const char *(*name_at)(int), UINT base, int current)
 static HMENU build_menu(void)
 {
     HMENU bar = CreateMenu(), machine = CreatePopupMenu(), tape = CreatePopupMenu();
-    HMENU view = CreatePopupMenu(), colours = CreatePopupMenu(), fujinet = CreatePopupMenu();
+    HMENU view = CreatePopupMenu(), fujinet = CreatePopupMenu();
     HMENU settings = CreatePopupMenu(), help = CreatePopupMenu();
     HMENU module = radio_menu(pmd85session_module_name, IDM_MODULE_BASE, pmd85session_module(g_session));
 
@@ -940,13 +940,12 @@ static HMENU build_menu(void)
     AppendMenuW(machine, MF_STRING, IDM_EXIT, L"Exit\tAlt+F4");
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)machine, L"Machine");
 
-    {
+    {   /* the computer's colours and the monitor: a submenu each, as in the KDE app */
         HMENU sig = radio_menu(pmd85session_signal_name, IDM_SIGNAL_BASE, pmd85session_video_signal(g_session));
         HMENU mon = radio_menu(pmd85session_monitor_name, IDM_MONITOR_BASE, pmd85session_monitor(g_session));
-        AppendMenuW(colours, MF_POPUP, (UINT_PTR)sig, L"Colors\tAlt+C");
-        AppendMenuW(colours, MF_POPUP, (UINT_PTR)mon, L"Monitor");
+        AppendMenuW(view, MF_POPUP, (UINT_PTR)sig, L"Colors\tAlt+C");
+        AppendMenuW(view, MF_POPUP, (UINT_PTR)mon, L"Monitor");
     }
-    AppendMenuW(view, MF_POPUP, (UINT_PTR)colours, L"Picture");
     AppendMenuW(view, MF_STRING, IDM_FULLSCREEN, L"Fullscreen\tAlt+F");
     AppendMenuW(view, MF_STRING, IDM_DEBUGGER, L"Debugger\tAlt+F12");
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)view, L"View");
