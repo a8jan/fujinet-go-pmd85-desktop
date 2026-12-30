@@ -173,6 +173,7 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
 
 - (void)restartSession
 {
+    if (_quitting) return;    /* the Settings window closing as the app quits */
     pmd85session_start_opts opts;
     pmd85session_stop(_session);
     pmd85session_default_opts(_session, &opts);
@@ -815,8 +816,32 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
 - (void)showSettings:(id)sender
 {
     (void)sender;
-    if (!_settings) _settings = [[PmdSettingsWindow alloc] initWithSession:_session app:self];
+    if (!_settings) {
+        __weak PmdAppDelegate *weakSelf = self;
+        _settings = [[PmdSettingsWindow alloc] initWithSession:_session];
+        _settings.onDisplay = ^{ [weakSelf applyDisplaySettings]; };
+        _settings.onControls = ^(BOOL open) { if (open) [weakSelf showControllers]; };
+        _settings.onWebUI = ^{ [weakSelf fujinetWebUI:nil]; };
+        _settings.onRestart = ^{ [weakSelf restartSession]; };
+        _settings.onChooseModule = ^(NSWindow *parent, void (^done)(BOOL chosen)) {
+            [weakSelf chooseModuleFileFrom:parent done:done];
+        };
+    }
+    /* PMD85_PREFS_PAGE=input: open on that pane (development, as on GNOME) */
+    const char *pane = getenv("PMD85_PREFS_PAGE");
+    for (NSString *name in [PmdSettingsWindow paneNames])
+        if (pane && [name.lowercaseString isEqualToString:str(pane).lowercaseString]) {
+            [_settings showPane:name];
+            return;
+        }
     [_settings show];
+}
+
+/* The Settings window's Open Controllers. */
+- (void)showControllers
+{
+    if (!_controllers) _controllers = [[PmdControllersWindow alloc] initWithSession:_session app:self];
+    if (![_controllers isVisible]) [_controllers show];
 }
 
 /* Option+F9 in the main window (DisplayExtras.inc) and View > Controllers. */

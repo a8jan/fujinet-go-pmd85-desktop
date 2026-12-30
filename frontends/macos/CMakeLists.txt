@@ -23,6 +23,9 @@ add_executable(fujinet-go-pmd85-macos MACOSX_BUNDLE
   DisplayView.m
   KeyForward.m
   SettingsWindow.m
+  settings/SettingsForm.m
+  settings/SettingsPanes.m
+  settings/SettingsShell.m
   TapeWindow.m
   ${MACOS_ICON}
 )
@@ -66,6 +69,22 @@ if(TARGET fujinet-runtime OR EXISTS "${FUJINET_OUT}/libfujinet.dylib")
 else()
   message(STATUS "macOS frontend: FujiNet runtime disabled; the app will run without FujiNet")
 endif()
+
+# The Settings window's panes: nothing cut off or overlapping (after the CoCo
+# app's). It leaves a picture of each in settings-pictures, which CI uploads.
+add_executable(settings_test
+  settings_test.m
+  SettingsWindow.m
+  settings/SettingsChecks.m
+  settings/SettingsForm.m
+  settings/SettingsPanes.m
+  settings/SettingsShell.m
+)
+target_link_libraries(settings_test PRIVATE pmd85session "-framework Cocoa")
+target_include_directories(settings_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(settings_test PRIVATE -Wall -Wextra -fobjc-arc)
+add_test(NAME settings COMMAND settings_test "${CMAKE_BINARY_DIR}/settings-pictures")
+set_tests_properties(settings PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 
 # pmd85-headless, the windowless machine for scripted runs, goes into the
 # bundle beside the app's executable (Contents/MacOS): run there, it uses the
