@@ -7,10 +7,13 @@
 
 #import "SettingsForm.h"
 
+/* PMD 85 Go: LABEL_W 100 (was 140) and FIELD_W 400 (was 360), the window
+ * as wide: its labels are short, its panes long. Keep when updating from
+ * the other apps' copy. */
 #define MARGIN      20.0
-#define LABEL_W     140.0
+#define LABEL_W     100.0
 #define COLUMN_GAP  10.0
-#define FIELD_W     360.0       /* the notes' width: the column's */
+#define FIELD_W     400.0       /* the notes' width: the column's */
 #define CONTROL_W   300.0       /* pop-ups, text fields and sliders */
 #define NUMBER_W    64.0
 #define STATUS_W    260.0       /* a ROM's name, with its state after it */

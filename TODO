@@ -75,13 +75,19 @@ Done
   in every sibling (28 Dec): panes chosen from a toolbar (Machine, Video,
   Audio, Input, FujiNet), each an aligned form, the window as tall as the
   pane it shows. frontends/macos/settings/ is the family's shared code,
-  copied unchanged from fujinet-go-coco-desktop (update it from there);
-  SettingsWindow.m keeps the settings and when they apply as they were. New
-  in it: the gamepads as one picker (Gamepad / Drives) as in the siblings,
-  Open Controllers and Reset Controls, the FujiNet's Web UI and SD folder.
-  No Help button (the app has no help pages). settings_test checks every
-  pane's layout and leaves pictures, which macos.yml uploads
-  (macos-settings-pictures). Built only on CI; to try on the Mac.
+  copied from fujinet-go-coco-desktop (update it from there), but for
+  SettingsForm.m's label column, 100 pt instead of 140 and the notes' 40 pt
+  wider (its comment says so: keep it when updating). SettingsWindow.m keeps
+  the settings and when they apply as they were, the headings at the left
+  edge as before (form.wide). New in it: the gamepads as one picker
+  (Gamepad / Drives) as in the siblings, Open Controllers and Reset
+  Controls, the FujiNet's Web UI and SD folder. No Help button (the app has
+  no help pages). settings_test checks every pane's layout and leaves
+  pictures, which macos.yml uploads (macos-settings-pictures). Built only on
+  CI; to try on the Mac.
+  Next: the GNOME, KDE and Windows Preferences to match its pages (the
+  gamepad picker, the new buttons); shorter hints on the Input page, the
+  rest behind an info icon shown on hover.
 - (2026-12-30) Windows Controllers window: the right button pressed while
   the left one holds a stick fires and keeps the stick over. The second
   press took the mouse capture again, and the WM_CAPTURECHANGED that sends

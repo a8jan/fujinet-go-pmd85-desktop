@@ -73,6 +73,14 @@ static BOOL is(NSString *key, const char *name)
 
 - (void)resetBindings { pmd85session_bindings_reset(_session); }
 
+/* Headings at the pane's left edge, as the GNOME app's: the panes are long. */
+- (FujiSettingsForm *)form
+{
+    FujiSettingsForm *form = [super form];
+    form.wide = YES;
+    return form;
+}
+
 - (NSButton *)box:(NSString *)title key:(NSString *)key fallback:(int)def
 {
     NSButton *box = [super box:title key:key fallback:def];
@@ -124,6 +132,8 @@ static BOOL is(NSString *key, const char *name)
 {
     pmd85session *s = _session;
     FujiSettingsForm *form = [self form];
+    [form addHeading:@"Machine"];
+    [form addNote:@"Changing these restarts the PMD (FujiNet keeps running)."];
     _model = FujiSettingsPopUp(FujiSettingsNames(pmd85session_model_name), pmd85session_model(s),
                                self, @selector(modelChanged:));
     [form addLabel:@"Model" control:_model];
@@ -142,7 +152,6 @@ static BOOL is(NSString *key, const char *name)
     [form addLabel:nil control:[self box:@"PMD 85-2 compatibility (PMD 85-3)"
                                      key:@"compat_mode" fallback:0]];
     [form addNote:@"The 85-3 starts in the 85-2 mode, which auto-runs the ROM module."];
-    [form addNote:@"Changing these restarts the PMD (FujiNet keeps running)."];
 
     [form addHeading:@"Peripherals"];
     [form addLabel:nil control:[self box:@"PMD 32 disk drive" key:@"pmd32" fallback:0]];
@@ -204,6 +213,7 @@ static BOOL is(NSString *key, const char *name)
 {
     pmd85session *s = _session;
     FujiSettingsForm *form = [self form];
+    [form addHeading:@"Picture"];
     _signal = FujiSettingsPopUp(FujiSettingsNames(pmd85session_signal_name),
                                 pmd85session_video_signal(s), self, @selector(signalChanged:));
     [form addLabel:@"Colors" control:_signal];
@@ -262,6 +272,7 @@ static BOOL is(NSString *key, const char *name)
 {
     pmd85session *s = _session;
     FujiSettingsForm *form = [self form];
+    [form addHeading:@"Sound"];
     [form addLabel:nil control:[self box:@"Sound" key:@"enable_audio" fallback:1]];
     [form addNote:@"All of the PMD's sound, and FujiNet's. The levels are balanced: at 100 % the "
                   @"beeper and the MIF 85 sound about as loud."];
@@ -292,6 +303,7 @@ static BOOL is(NSString *key, const char *name)
 - (NSView *)inputPane
 {
     FujiSettingsForm *form = [self form];
+    [form addHeading:@"Keyboard"];
     [form addLabel:@"Keys" control:[self popUp:@[ @"Positional", @"Natural" ] key:@"key_mode"
                                       fallback:PMD85SESSION_KEYS_POSITIONAL]];
     [form addNote:@"Positional: each key is the PMD key in its place, on any layout. Natural: a key "
@@ -299,7 +311,7 @@ static BOOL is(NSString *key, const char *name)
                   @"with no character go by place. Edit \u25B8 Paste (Cmd+V) types the clipboard; "
                   @"any key stops it."];
     [form addLabel:nil control:[self box:@"Swap Z and Y" key:@"exchange_zy" fallback:1]];
-    [form addNote:@"For the positional keys: on for a QWERTY keyboard, off for QWERTZ."];
+    [form addNote:@"Positional keys: on for a QWERTY keyboard, off for QWERTZ."];
     [form addLabel:nil control:[self box:@"Numeric keypad types digits and operators"
                                      key:@"numpad" fallback:1]];
     [form addNote:@"These two restart the PMD."];
@@ -311,7 +323,7 @@ static BOOL is(NSString *key, const char *name)
                   @"Cmd+P play/stop, Option+F9 or Cmd+J the Controllers window, Option+F12 or "
                   @"Cmd+D the debugger."];
 
-    [form addHeading:@"Joysticks"];
+    [form addHeading:@"Gamepads"];
     [form addLabel:nil control:[self box:@"Joystick 4004/482" key:@"joystick" fallback:1]];
     [form addNote:@"The interface on the GPIO ports (the PMD restarts). Joystick 1 is GPIO port A "
                   @"(not while the PMD 32 is connected), joystick 2 port B."];
@@ -338,6 +350,7 @@ static BOOL is(NSString *key, const char *name)
 - (NSView *)fujiNetPane
 {
     FujiSettingsForm *form = [self form];
+    [form addHeading:@"FujiNet"];
     [form addLabel:nil control:[self box:@"Enable FujiNet" key:@"enable_fujinet" fallback:1]];
     [form addNote:[NSString stringWithFormat:@"The built-in one. The PMD talks DriveWire to FujiNet "
                       @"through a Becker port, now %@.", str(pmd85session_becker_endpoint(_session))]];
