@@ -136,8 +136,7 @@ static BOOL is(NSString *key, const char *name)
         pmd85session_set_peripheral(_session, k, value);
         _mif85Level.enabled = value != 0;
     } else if (is(key, "exchange_zy") || is(key, "numpad")) {
-        pmd85session_set_int(_session, k, value);
-        pmd85session_hard_reset(_session);
+        pmd85session_set_keyboard_option(_session, k, value);   /* at once, no restart */
     } else if (is(key, "tape_flash") || is(key, "tape_sound")) {
         int flash = pmd85session_get_int(_session, "tape_flash", 1);
         int sound = pmd85session_get_int(_session, "tape_sound", 0);
@@ -188,7 +187,7 @@ static BOOL is(NSString *key, const char *name)
 
     [form addHeading:@"Peripherals"];
     [form addLabel:nil control:[self box:@"PMD 32 disk drive" key:@"pmd32" fallback:0]];
-    [form addNote:@"On the GPIO port (takes joystick port A); the PMD restarts. Its disks are "
+    [form addNote:@"On the GPIO port (takes joystick port A). Its disks are "
                   @"in Machine \u25B8 PMD 32 Disks."];
     [form addLabel:nil control:[self box:@"Tape flash load" key:@"tape_flash" fallback:1]];
     [form addNote:@"A program's body goes into memory at once; off loads in real time at 1200 Bd."];
@@ -317,7 +316,7 @@ static BOOL is(NSString *key, const char *name)
     [form addNote:@"The speaker, and the tape."];
     [form addHeading:@"MIF 85"];
     [form addLabel:nil control:[self box:@"MIF 85 music interface" key:@"mif85" fallback:0]];
-    [form addNote:@"SAA1099 sound on ports ECh-EFh (the PMD restarts)."];
+    [form addNote:@"SAA1099 sound on ports ECh-EFh."];
     [self addLevel:@"MIF 85" value:pmd85session_mif85_level(s) slider:&_mif85Level
               text:&_mif85Text into:form];
     [form addNote:@"The sound and the levels apply at once."];
@@ -359,11 +358,10 @@ static BOOL is(NSString *key, const char *name)
     [form addNote:@"Positional keys: on for a QWERTY keyboard, off for QWERTZ."];
     [form addLabel:nil control:[self box:@"Numeric keypad types digits and operators"
                                      key:@"numpad" fallback:1]];
-    [form addNote:@"These two restart the PMD."];
 
     [form addHeading:@"Gamepads"];
-    [form addLabel:nil control:[self box:@"Joystick 4004/482" key:@"joystick" fallback:1]];
-    [form addNote:@"The interface on the GPIO ports (the PMD restarts)."];
+    [form addLabel:nil control:[self box:@"Joystick 4004/482" key:@"joystick" fallback:0]];
+    [form addNote:@"The interface on the GPIO ports."];
     [self addPads:@[ @"Automatic", @"Joystick 1", @"Joystick 2" ] label:@"Drives" into:form];
     [self addNote:@"The D-pad steers; A, B, the shoulders and the triggers fire."
              info:@"Each gamepad drives a joystick: the D-pad steers; A, B, the shoulders and the "
@@ -379,8 +377,7 @@ static BOOL is(NSString *key, const char *name)
     [form addLabel:nil control:[self box:@"Mouse 602 on port 8Ch" key:@"mouse602" fallback:0]];
     [self addNote:@"The pointer over the PMD's screen moves the mouse."
              info:@"The pointer over the PMD's screen moves the mouse and its buttons are the "
-                  @"mouse's (the middle one presses both). PMD 85-1, -2, -2A, -3 and Consul 2717; "
-                  @"the PMD restarts." into:form];
+                  @"mouse's (the middle one presses both). PMD 85-1, -2, -2A, -3 and Consul 2717." into:form];
     [form addLabel:nil control:[self box:@"Hide the pointer over the screen"
                                      key:@"mouse_hide_pointer" fallback:1]];
     [form addNote:@"PMD software draws its own."];

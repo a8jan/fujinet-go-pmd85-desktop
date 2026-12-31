@@ -347,8 +347,10 @@ int pmd85host_mega_size(void) { return g_mega_size.load(std::memory_order_relaxe
 static std::mutex g_cmd_mtx;
 static std::atomic<int> g_cmd_video{-1};    /* signal << 8 | monitor */
 static std::atomic<int> g_cmd_levels{-1};   /* beeper << 16 | mif85 */
+static std::atomic<int> g_cmd_keyboard{-1}; /* exchange_zy << 1 | numpad */
 static bool g_cmd_reset;
 static bool g_cmd_reconfig;
+static bool g_cmd_peripherals;   /* g_cmd_config's peripherals, machine kept */
 static pmd85host_config g_cmd_config;
 
 void pmd85host_core_reset(void)
@@ -369,6 +371,20 @@ static int clamp_level(int v) { return v < 0 ? 0 : v > 400 ? 400 : v; }
 void pmd85host_set_audio_levels(int beeper, int mif85)
 {
     g_cmd_levels.store(clamp_level(beeper) << 16 | clamp_level(mif85));
+}
+
+void pmd85host_set_keyboard(int exchange_zy, int numpad)
+{
+    g_cmd_keyboard.store((exchange_zy ? 2 : 0) | (numpad ? 1 : 0));
+}
+
+void pmd85host_set_peripherals(const pmd85host_config *cfg)
+{
+    if (!cfg) return;
+    std::lock_guard<std::mutex> lk(g_cmd_mtx);
+    if (!g_cmd_reconfig)   /* a rebuild pending takes the config whole */
+        g_cmd_config = *cfg;
+    g_cmd_peripherals = true;
 }
 
 void pmd85host_core_reconfigure(const pmd85host_config *cfg)
@@ -618,6 +634,14 @@ public:
         SetColors();
     }
     void Reset() { cpu->DoReset(); }
+    void SetPeripherals(const pmd85host_config &c);
+    void SetKeyboard(int exchange_zy, int numpad)
+    {
+        cfg.exchange_zy = exchange_zy;
+        cfg.numpad = numpad;
+        systemPIO->exchZY = exchange_zy != 0;
+        systemPIO->numpad = numpad != 0;
+    }
 
     /* the keyboard state the SystemPIO scan reads (SDL_NUM_SCANCODES wide) */
     BYTE keyBuffer[SDL_NUM_SCANCODES];
@@ -710,6 +734,95 @@ PmdMachine::~PmdMachine()
     }
     delete ifGpio;
     delete memory;
+}
+
+/* The MIF 85, the Mouse 602, the PMD 32 and the joystick interface plugged
+ * in or out of the running machine, no reset: as TEmulator::ConnectMIF85,
+ * ConnectMouse602 and ConnectPMD32 do (upstream then presses RESET; here
+ * the software running goes on, and what looks for a device when it starts
+ * sees it at its next start). Each as Build connects it; the PMD 32 gets
+ * the disks in its drives back, and takes GPIO port A from joystick 1. On
+ * the frame thread, between frames. */
+void PmdMachine::SetPeripherals(const pmd85host_config &c)
+{
+    const bool mifOn = c.mif85 && model <= CM_V3;
+    const bool mouseOn = c.mouse602 && (model <= CM_V3 || model == CM_C2717);
+    const bool pmd32On = c.pmd32 && ifGpio && (model <= CM_V3 || model == CM_C2717);
+    const bool hadPmd32 = pmd32 != nullptr;
+
+    /* As the real one: plugged back, a new chip, silent until a program sets
+     * it up again (the SAA1099's sound and channel enables) -- one that did
+     * so only at its start needs a restart to be heard. */
+    if (mifOn != (mif85 != nullptr)) {
+        if (mif85) {
+            if (ifTimer) ifTimer->EnableMIF85(false, nullptr);
+            mixer.EnableMIF85(false);
+            cpu->RemoveDevice(MIF85_ADR);
+            CSAASound *current = SAA1099;   /* see ~PmdMachine */
+            SAA1099 = saa;
+            delete mif85;
+            SAA1099 = (current == saa) ? nullptr : current;
+            mif85 = nullptr;
+            saa = nullptr;
+        } else {
+            mif85 = new Mif85();
+            saa = SAA1099;
+            cpu->AddDevice(MIF85_ADR, MIF85_MASK, mif85, true);
+            mixer.EnableMIF85(true);
+            if (ifTimer) ifTimer->EnableMIF85(true, mif85);
+        }
+    }
+    cfg.mif85 = c.mif85;
+
+    if (mouseOn != (mouse != nullptr)) {
+        if (mouse) {
+            if (ifTimer) ifTimer->EnableMouse602(false);
+            cpu->RemoveDevice(MOUSE_ADR);
+            cpu->TCyclesListeners.disconnect(mouse);
+            delete mouse;
+            mouse = nullptr;
+        } else {
+            mouse = new Mouse602(MOUSE_PIXELS_PER_STEP);
+            cpu->AddDevice(MOUSE_ADR, MOUSE_MASK, mouse, true);
+            cpu->TCyclesListeners.connect(&Mouse602::MouseService, mouse);
+            if (ifTimer) ifTimer->EnableMouse602(true);
+        }
+    }
+    cfg.mouse602 = c.mouse602;
+
+    if (pmd32On != hadPmd32) {
+        if (pmd32) {
+            /* it does not let go of the GPIO's signals itself (upstream's
+             * ConnectPMD32 disconnects them too): a reset would call it */
+            cpu->TCyclesListeners.disconnect(pmd32);
+            ifGpio->OnBeforeResetA.disconnect(pmd32);
+            ifGpio->OnAfterResetA.disconnect(pmd32);
+            ifGpio->OnCpuWriteCWR.disconnect(pmd32);
+            ifGpio->OnCpuWriteCH.disconnect(pmd32);
+            delete pmd32;
+            pmd32 = nullptr;
+        } else {
+            pmd32 = new Pmd32(ifGpio);
+            cpu->TCyclesListeners.connect(&Pmd32::Disk32Service, pmd32);
+            if (cfg.pmd32_sdroot[0])
+                pmd32->SetExtraCommands(cfg.pmd32_extra != 0, cfg.pmd32_sdroot);
+            for (int d = 0; d < 4; d++)   /* the drives as the disk commands left them */
+                if (cfg.pmd32_drive[d][0])
+                    pmd32->InsertDisk(DRIVE_A + d, cfg.pmd32_drive[d], cfg.pmd32_wp[d] != 0);
+        }
+    }
+    cfg.pmd32 = c.pmd32;
+
+    if (pmd32On != hadPmd32 || c.joystick_gpio0 != cfg.joystick_gpio0 ||
+        c.joystick_gpio1 != cfg.joystick_gpio1) {
+        delete joystick;
+        joystick = nullptr;
+        cfg.joystick_gpio0 = c.joystick_gpio0;
+        cfg.joystick_gpio1 = c.joystick_gpio1;
+        if (ifGpio && (cfg.joystick_gpio0 || cfg.joystick_gpio1))
+            joystick = new PmdJoystick(ifGpio, cfg.joystick_gpio0 && !pmd32,
+                                       cfg.joystick_gpio1 != 0);
+    }
 }
 
 bool PmdMachine::Build()
@@ -1778,7 +1891,7 @@ int pmd85host_core_start(const pmd85host_config *cfg)
     g_last_error[0] = '\0';
     {
         std::lock_guard<std::mutex> lk(g_cmd_mtx);
-        g_cmd_reset = g_cmd_reconfig = false;
+        g_cmd_reset = g_cmd_reconfig = g_cmd_peripherals = false;
     }
     {
         std::lock_guard<std::mutex> lk(g_key_mtx);
@@ -1879,14 +1992,15 @@ static void mouse_service(PmdMachine *m)
 
 void pmd85host_core_run_frame(void)
 {
-    bool reset = false, reconfig = false;
+    bool reset = false, reconfig = false, peripherals = false;
     pmd85host_config cfg;
     {
         std::lock_guard<std::mutex> lk(g_cmd_mtx);
         reset = g_cmd_reset;
         reconfig = g_cmd_reconfig;
-        if (reconfig) cfg = g_cmd_config;
-        g_cmd_reset = g_cmd_reconfig = false;
+        peripherals = g_cmd_peripherals && !reconfig;
+        if (reconfig || peripherals) cfg = g_cmd_config;
+        g_cmd_reset = g_cmd_reconfig = g_cmd_peripherals = false;
     }
     if (reconfig) {
         PmdMachine *m = new PmdMachine(cfg);
@@ -1904,12 +2018,15 @@ void pmd85host_core_run_frame(void)
         }
     }
     if (!g_machine) return;
+    if (peripherals) g_machine->SetPeripherals(cfg);
     if (reset) g_machine->Reset();
     {
         int video = g_cmd_video.exchange(-1);
         if (video >= 0) g_machine->SetVideo(video >> 8, video & 0xFF);
         int levels = g_cmd_levels.exchange(-1);
         if (levels >= 0) g_machine->mixer.SetLevels(levels >> 16, levels & 0xFFFF);
+        int keyboard = g_cmd_keyboard.exchange(-1);
+        if (keyboard >= 0) g_machine->SetKeyboard(keyboard >> 1, keyboard & 1);
     }
 
     mouse_service(g_machine);

@@ -172,9 +172,10 @@ int  pmd85session_module_supported(int model, int module);
  * itself or there is nothing to start. */
 const char *pmd85session_module_hint(pmd85session *s, int model, int module);
 
-/* Live changes. Model, module and peripherals rebuild the machine (a cold
- * start; FujiNet stays up and the Becker link reconnects); the signal and
- * the monitor apply at once. All persist. */
+/* Live changes. Model and module rebuild the machine (a cold start;
+ * FujiNet stays up and the Becker link reconnects); the signal and the
+ * monitor apply at once; peripherals see pmd85session_set_peripheral. All
+ * persist. */
 void pmd85session_set_model(pmd85session *s, int model);
 void pmd85session_set_video_signal(pmd85session *s, int signal);
 void pmd85session_set_monitor(pmd85session *s, int monitor);
@@ -188,7 +189,13 @@ int  pmd85session_set_module_file(pmd85session *s, const char *path);
 const char *pmd85session_module_file(pmd85session *s);
 /* 1 when the picked image is there to load. */
 int  pmd85session_module_file_ok(pmd85session *s);
+/* "mif85", "mouse602", "pmd32", "joystick": plugged in or out of the running
+ * PMD, no reset (memory and the running program kept). "ram256k",
+ * "compat_mode": the machine rebuilt, a cold start. All persist. */
 void pmd85session_set_peripheral(pmd85session *s, const char *key, int on);
+/* "exchange_zy" (swap Z and Y) or "numpad" (the numeric keypad): kept, and
+ * on the running PMD at once -- no restart. Other keys are ignored. */
+void pmd85session_set_keyboard_option(pmd85session *s, const char *key, int on);
 int  pmd85session_model(const pmd85session *s);
 int  pmd85session_video_signal(const pmd85session *s);
 int  pmd85session_monitor(const pmd85session *s);

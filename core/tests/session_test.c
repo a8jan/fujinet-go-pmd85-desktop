@@ -88,8 +88,15 @@ int main(void)
     CHECK(fopen(probe, "rb") != NULL, "firmware not materialised at %s", probe);
 
     pmd85session_default_opts(s, &opts);
-    CHECK(opts.model == PMD85SESSION_MODEL_2A, "default model %d", opts.model);
+    /* a fresh install's: a PMD 85-2 on a colour monitor, B&W signal, nothing
+     * extra plugged in */
+    CHECK(opts.model == PMD85SESSION_MODEL_2, "default model %d", opts.model);
+    CHECK(opts.video_signal == PMD85SESSION_SIGNAL_BW, "default signal %d", opts.video_signal);
+    CHECK(opts.monitor == PMD85SESSION_MONITOR_COLOR, "default monitor %d", opts.monitor);
+    CHECK(!opts.joystick && !opts.mif85 && !opts.mouse602 && !opts.pmd32,
+          "default peripherals %d %d %d %d", opts.joystick, opts.mif85, opts.mouse602, opts.pmd32);
     CHECK(opts.module == PMD85SESSION_MODULE_FUJINET, "default module %d", opts.module);
+    opts.model = PMD85SESSION_MODEL_2A;   /* the timings below are the 2A's */
     opts.enable_fujinet = 0;
     opts.enable_audio = 0;
     opts.enable_gamepad = 0;

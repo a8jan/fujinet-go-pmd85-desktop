@@ -102,6 +102,7 @@ int main(void)
     opts.enable_fujinet = 0;
     opts.enable_audio = 0;
     opts.enable_gamepad = 1;
+    opts.joystick = 1;   /* the 4004/482 interface (off on a fresh install) */
     CHECK(pmd85session_start(s, &opts) == 0, "start: %s", pmd85session_last_error(s));
     CHECK(pmd85session_joysticks(s) == 3, "joysticks %u", pmd85session_joysticks(s));
 

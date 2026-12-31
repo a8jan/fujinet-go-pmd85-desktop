@@ -71,6 +71,30 @@ Upstream
 
 Done
 ----
+- (2026-12-31) A fresh install's defaults: a PMD 85-2 (was the 85-2A), the
+  B&W signal on a Color monitor (was B&W), the Joystick 4004/482 off (was
+  on); MIF 85, Mouse 602 and the PMD 32 stay off. A setting once changed
+  keeps its value; one never changed (not in the file) takes the new
+  default. Swap Z and Y and Numeric keypad apply at once, without the
+  cold restart (pmd85session_set_keyboard_option): GPMD85's SystemPIO reads
+  them at each keyboard scan, as its own settings change them.
+- (2026-12-31) The MIF 85, the Mouse 602, the PMD 32 and the Joystick
+  4004/482 plug in and out of the running PMD: no reset, memory and the
+  running program kept (pmd85host_set_peripherals, as GPMD85's Connect*
+  without its RESET after). The PMD 32 gets its drives' disks back and takes
+  GPIO port A from joystick 1; unplugged, it lets go of the GPIO's signals
+  (a reset after crashed without that). The MIF 85 plugged back is a new
+  chip, as the real one: silent until a program sets it up again (one that
+  does so only at its start needs a restart). 256 KB RAM and the 85-2
+  compatibility still rebuild the machine. hotplug_test: each in and out,
+  twice round, the machine kept, resets after.
+- (2026-12-31) Fixes after the one Settings content: KDE's info tooltips
+  wrap; the Mac's short info notes as wide as their text; "Black & White"
+  in the KDE and Windows menus (the "&" was a mnemonic); KDE's Preferences
+  not modal (it shut the Controllers window out of keys and mouse); KDE's
+  Controllers window keeps its size on COSMIC; Windows' Preferences pages
+  one white (the tab control painted over them); GNOME's FujiNet page icon
+  network-wireless, as in the Spectrum and Atari 800 apps.
 - (2026-12-30) One Settings content on all four frontends (GNOME, KDE,
   Windows Preferences and the macOS Settings): the gamepads as one Gamepad
   picker ("Name (joystick 1)") and a Drives picker, as in the siblings, in

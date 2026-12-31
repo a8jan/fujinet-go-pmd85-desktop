@@ -369,7 +369,7 @@ QWidget *SettingsDialog::audioPage()
 
     QFormLayout *mif = group(v, QStringLiteral("MIF 85"));
     QCheckBox *mifBox = check(mif, QStringLiteral("MIF 85 music interface"),
-                              QStringLiteral("SAA1099 sound on ports ECh-EFh (the machine restarts)"), mifOn);
+                              QStringLiteral("SAA1099 sound on ports ECh-EFh"), mifOn);
     m_mif85 = level(mif, QStringLiteral("MIF 85"), pmd85session_mif85_level(s));
     m_mif85->setEnabled(mifOn);
     connect(mifBox, &QCheckBox::toggled, this, [this](bool on) {
@@ -448,11 +448,10 @@ QWidget *SettingsDialog::inputPage()
                        "with no character go by place. Alt+V types the clipboard; any key stops it."));
     connect(mode, &QComboBox::currentIndexChanged, this,
             [this](int i) { pmd85session_set_key_mode(m_session, i); });
-    /* read when the machine is built: stored, and a cold restart */
+    /* on the running PMD at once, no restart */
     auto keyboard = [this](QCheckBox *box, const char *key) {
         connect(box, &QCheckBox::toggled, this, [this, key](bool on) {
-            pmd85session_set_int(m_session, key, on ? 1 : 0);
-            pmd85session_hard_reset(m_session);
+            pmd85session_set_keyboard_option(m_session, key, on ? 1 : 0);   /* at once */
         });
     };
     keyboard(check(k, QStringLiteral("Swap Z and Y"),
@@ -469,8 +468,8 @@ QWidget *SettingsDialog::inputPage()
                        "PMD 32 is connected), joystick 2 port B. A gamepad plugged in takes the "
                        "first free joystick; Drives puts it on one for good."));
     QCheckBox *joy = check(pads, QStringLiteral("Joystick 4004/482"),
-                           QStringLiteral("The interface on the GPIO ports (the machine restarts)"),
-                           pmd85session_get_int(s, "joystick", 1));
+                           QStringLiteral("The interface on the GPIO ports"),
+                           pmd85session_get_int(s, "joystick", 0));
     m_padList = new QComboBox;
     pads->addRow(QStringLiteral("Gamepad"), m_padList);
     m_padPlays = new QComboBox;
@@ -519,7 +518,7 @@ QWidget *SettingsDialog::inputPage()
         QStringLiteral("The pointer over the PMD's screen moves the mouse and its buttons are the "
                        "mouse's (the middle one presses both). PMD 85-1, -2, -2A, -3 and Consul 2717."));
     QCheckBox *mouse = check(m, QStringLiteral("Mouse 602"),
-                             QStringLiteral("On port 8Ch (the machine restarts)"),
+                             QStringLiteral("On port 8Ch"),
                              pmd85session_get_int(s, "mouse602", 0));
     connect(mouse, &QCheckBox::toggled, this, [this](bool on) {
         pmd85session_set_peripheral(m_session, "mouse602", on ? 1 : 0);

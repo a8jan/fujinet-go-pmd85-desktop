@@ -414,8 +414,8 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
 {
     const int on = sender.tag != 0;
     pmd85session_set_peripheral(_session, "pmd32", on);
-    [self toast:on ? @"PMD 32 connected: the machine restarted with the disks in"
-                   : @"PMD 32 disconnected: the machine restarted without it"];
+    [self toast:on ? @"PMD 32 connected, with the disks in"
+                   : @"PMD 32 disconnected"];
 }
 
 - (void)diskInsert:(NSMenuItem *)sender

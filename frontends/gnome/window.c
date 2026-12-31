@@ -286,16 +286,16 @@ static void action_disk_wp(GSimpleAction *action, GVariant *value, gpointer user
     disks_refresh(self);
 }
 
-/* Connect / Disconnect the PMD 32: a peripheral, so the machine restarts
- * with it (or without it; the disks stay in the settings for next time) */
+/* Connect / Disconnect the PMD 32: plugged in or out of the running machine
+ * (the disks stay in the settings for next time) */
 static void action_pmd32(GSimpleAction *action, GVariant *value, gpointer user_data)
 {
     Pmd85Window *self = PMD85_WINDOW(user_data);
     const gboolean on = g_variant_get_boolean(value);
     (void)action;
     pmd85session_set_peripheral(self->session, "pmd32", on);
-    pmd85_window_toast(self, on ? "PMD 32 connected: the machine restarted with the disks in"
-                                : "PMD 32 disconnected: the machine restarted without it");
+    pmd85_window_toast(self, on ? "PMD 32 connected, with the disks in"
+                                : "PMD 32 disconnected");
     disks_refresh(self);
 }
 

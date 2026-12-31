@@ -623,8 +623,8 @@ void MainWindow::rebuildDiskMenu()
     m_diskMenu->addAction(on ? QStringLiteral("Disconnect the PMD 32") : QStringLiteral("Connect the PMD 32"),
                           this, [this, on] {
         pmd85session_set_peripheral(m_session, "pmd32", on ? 0 : 1);
-        toast(on ? QStringLiteral("PMD 32 disconnected: the machine restarted without it")
-                 : QStringLiteral("PMD 32 connected: the machine restarted with the disks in"));
+        toast(on ? QStringLiteral("PMD 32 disconnected")
+                 : QStringLiteral("PMD 32 connected, with the disks in"));
     });
     m_diskMenu->addSeparator();
     for (int d = 0; d < 4; d++) {

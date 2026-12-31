@@ -336,16 +336,14 @@ static void peripheral_changed(GObject *row, GParamSpec *p, gpointer ud)
     pmd85session_set_peripheral(st->session, key, active(row));
 }
 
-/* Keyboard options: read when the machine is built. Stored, and applied by a
- * cold restart, which is what changing them on the real machine's software
- * would need anyway. */
+/* Keyboard options: on the running PMD at once (its keyboard scan reads
+ * them), no restart. */
 static void keyboard_changed(GObject *row, GParamSpec *p, gpointer ud)
 {
     PrefsState *st = ud;
     const char *key = g_object_get_data(row, "pmd85-key");
     (void)p;
-    pmd85session_set_int(st->session, key, active(row));
-    pmd85session_hard_reset(st->session);
+    pmd85session_set_keyboard_option(st->session, key, active(row));
 }
 
 /* The key mode: at once (it lets go of every key). */
@@ -624,7 +622,7 @@ static AdwPreferencesPage *audio_page(PrefsState *st)
 
     adw_preferences_group_set_title(mif, "MIF 85");
     adw_preferences_group_add(mif, switch_row("MIF 85 music interface",
-        "SAA1099 sound on ports ECh-EFh (the machine restarts)", mif_on,
+        "SAA1099 sound on ports ECh-EFh", mif_on,
         "mif85", G_CALLBACK(mif85_changed), st));
     st->mif85_level_row = level_row(st, "MIF 85", NULL,
                                     pmd85session_mif85_level(s), &st->mif85_level);
@@ -778,8 +776,8 @@ static AdwPreferencesPage *input_page(PrefsState *st)
         "connected), joystick 2 port B. A gamepad plugged in takes the first free "
         "joystick; Drives puts it on one for good.");
     adw_preferences_group_add(pads, switch_row("Joystick 4004/482",
-        "The interface on the GPIO ports (the machine restarts)",
-        pmd85session_get_int(s, "joystick", 1), "joystick",
+        "The interface on the GPIO ports",
+        pmd85session_get_int(s, "joystick", 0), "joystick",
         G_CALLBACK(input_peripheral_changed), st));
     st->pad_list = adw_combo_row_new();
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(st->pad_list), "Gamepad");
@@ -814,7 +812,7 @@ static AdwPreferencesPage *input_page(PrefsState *st)
             "The pointer over the PMD's screen moves the mouse and its buttons are the "
             "mouse's (the middle one presses both). PMD 85-1, -2, -2A, -3 and Consul 2717.");
         adw_preferences_group_add(m, switch_row("Mouse 602",
-            "On port 8Ch (the machine restarts)",
+            "On port 8Ch",
             pmd85session_get_int(s, "mouse602", 0), "mouse602",
             G_CALLBACK(input_peripheral_changed), st));
         adw_preferences_group_add(m, switch_row("Hide the pointer over the screen",

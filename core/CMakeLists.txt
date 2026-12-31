@@ -247,6 +247,11 @@ add_executable(rebuild_test tests/rebuild_test.c)
 target_link_libraries(rebuild_test pmd85session)
 target_include_directories(rebuild_test PRIVATE src)
 add_test(NAME rebuild COMMAND rebuild_test)
+add_executable(hotplug_test tests/hotplug_test.c)
+target_link_libraries(hotplug_test pmd85session)
+target_include_directories(hotplug_test PRIVATE src)
+add_test(NAME hotplug COMMAND hotplug_test)
+set_tests_properties(hotplug PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 # POSIX only: it runs a tnfsd beside FujiNet (fork, waitpid); the restart
 # itself is drivewire_smoke's too, which runs everywhere.
 if(NOT WIN32)

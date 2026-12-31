@@ -1038,8 +1038,8 @@ static void command(UINT id)
         pmd85session_disk_info info;
         pmd85session_disk_get_info(g_session, &info);
         pmd85session_set_peripheral(g_session, "pmd32", !info.enabled);
-        pmd_app_toast(!info.enabled ? "PMD 32 connected: the machine restarted with the disks in"
-                                    : "PMD 32 disconnected: the machine restarted without it");
+        pmd_app_toast(!info.enabled ? "PMD 32 connected, with the disks in"
+                                    : "PMD 32 disconnected");
         break;
     }
     case IDM_MODULE_FILE:     pmd_app_choose_module_file(g_hwnd); break;

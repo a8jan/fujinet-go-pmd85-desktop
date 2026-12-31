@@ -542,13 +542,13 @@ void pmd85session_free(pmd85session *s)
 void pmd85session_default_opts(pmd85session *s, pmd85session_start_opts *opts)
 {
     memset(opts, 0, sizeof(*opts));
-    opts->model = clamp_opt(pmd85session_get_int(s, "model", PMD85SESSION_MODEL_2A),
-                            k_models, PMD85SESSION_MODEL_2A);
+    opts->model = clamp_opt(pmd85session_get_int(s, "model", PMD85SESSION_MODEL_2),
+                            k_models, PMD85SESSION_MODEL_2);
     opts->video_signal = clamp_opt(pmd85session_get_int(s, "video_signal",
                                                         PMD85SESSION_SIGNAL_BW),
                                    k_signals, PMD85SESSION_SIGNAL_BW);
-    opts->monitor = clamp_opt(pmd85session_get_int(s, "monitor", PMD85SESSION_MONITOR_BW),
-                              k_monitors, PMD85SESSION_MONITOR_BW);
+    opts->monitor = clamp_opt(pmd85session_get_int(s, "monitor", PMD85SESSION_MONITOR_COLOR),
+                              k_monitors, PMD85SESSION_MONITOR_COLOR);
     opts->module = clamp_opt(pmd85session_get_int(s, "module",
                                                   PMD85SESSION_MODULE_FUJINET),
                              k_modules, PMD85SESSION_MODULE_FUJINET);
@@ -556,7 +556,7 @@ void pmd85session_default_opts(pmd85session *s, pmd85session_start_opts *opts)
     opts->mif85 = pmd85session_get_int(s, "mif85", 0) ? 1 : 0;
     opts->mouse602 = pmd85session_get_int(s, "mouse602", 0) ? 1 : 0;
     opts->pmd32 = pmd85session_get_int(s, "pmd32", 0) ? 1 : 0;
-    opts->joystick = pmd85session_get_int(s, "joystick", 1) ? 1 : 0;
+    opts->joystick = pmd85session_get_int(s, "joystick", 0) ? 1 : 0;
     opts->enable_fujinet = pmd85session_get_int(s, "enable_fujinet", 1) ? 1 : 0;
     opts->external_fujinet = pmd85session_get_int(s, "fujinet_external", 0) ? 1 : 0;
     snprintf(opts->fujinet_addr, sizeof(opts->fujinet_addr), "%s",
@@ -574,9 +574,9 @@ int pmd85session_start(pmd85session *s, const pmd85session_start_opts *opts)
     }
 
     s->opts = *opts;
-    s->cur_model = clamp_opt(opts->model, k_models, PMD85SESSION_MODEL_2A);
+    s->cur_model = clamp_opt(opts->model, k_models, PMD85SESSION_MODEL_2);
     s->cur_signal = clamp_opt(opts->video_signal, k_signals, PMD85SESSION_SIGNAL_BW);
-    s->cur_monitor = clamp_opt(opts->monitor, k_monitors, PMD85SESSION_MONITOR_BW);
+    s->cur_monitor = clamp_opt(opts->monitor, k_monitors, PMD85SESSION_MONITOR_COLOR);
     s->cur_module = clamp_opt(opts->module, k_modules, PMD85SESSION_MODULE_FUJINET);
     s->last_error[0] = '\0';
 
@@ -758,7 +758,7 @@ static void reconfigure(pmd85session *s)
 void pmd85session_set_model(pmd85session *s, int model)
 {
     if (!s) return;
-    model = clamp_opt(model, k_models, PMD85SESSION_MODEL_2A);
+    model = clamp_opt(model, k_models, PMD85SESSION_MODEL_2);
     pmd85session_release_all(s);
     s->cur_model = model;
     pmd85session_set_int(s, "model", model);
@@ -780,10 +780,19 @@ void pmd85session_set_video_signal(pmd85session *s, int signal)
 void pmd85session_set_monitor(pmd85session *s, int monitor)
 {
     if (!s) return;
-    s->cur_monitor = clamp_opt(monitor, k_monitors, PMD85SESSION_MONITOR_BW);
+    s->cur_monitor = clamp_opt(monitor, k_monitors, PMD85SESSION_MONITOR_COLOR);
     pmd85session_set_int(s, "monitor", s->cur_monitor);
     if (s->running)
         pmd85host_set_video(s->cur_signal, s->cur_monitor);
+}
+
+void pmd85session_set_keyboard_option(pmd85session *s, const char *key, int on)
+{
+    if (!s || !key || (strcmp(key, "exchange_zy") && strcmp(key, "numpad"))) return;
+    pmd85session_set_int(s, key, on ? 1 : 0);
+    if (s->running)
+        pmd85host_set_keyboard(pmd85session_get_int(s, "exchange_zy", 1) != 0,
+                               pmd85session_get_int(s, "numpad", 1) != 0);
 }
 
 void pmd85session_set_module(pmd85session *s, int module)
@@ -842,7 +851,14 @@ void pmd85session_set_peripheral(pmd85session *s, const char *key, int on)
     else if (!strcmp(key, "ram256k")) s->opts.ram256k = on;
     else if (strcmp(key, "compat_mode") != 0) return; /* read from settings */
     pmd85session_set_int(s, key, on);
-    reconfigure(s);
+    if (!strcmp(key, "ram256k") || !strcmp(key, "compat_mode")) {
+        reconfigure(s);   /* the memory or the machine itself: a rebuild */
+    } else if (s->running) {
+        /* plugged in or out of the running machine, no reset */
+        pmd85host_config cfg;
+        build_config(s, &cfg);
+        pmd85host_set_peripherals(&cfg);
+    }
 }
 
 int pmd85session_model(const pmd85session *s)         { return s ? s->cur_model : 0; }
@@ -1046,7 +1062,7 @@ void pmd85session_controls_state(pmd85session *s, pmd85_controls_state *out)
     out->running = s->running;
     out->joysticks = session_joysticks(s);
     out->joystick_interface = s->running ? s->opts.joystick
-                                         : pmd85session_get_int(s, "joystick", 1) != 0;
+                                         : pmd85session_get_int(s, "joystick", 0) != 0;
     out->pmd32 = s->running ? s->opts.pmd32 : 0;
     for (int p = 0; p < PMD85_JOYSTICKS; p++)
         out->held[p] = pmd85session_joystick_held(s, p);

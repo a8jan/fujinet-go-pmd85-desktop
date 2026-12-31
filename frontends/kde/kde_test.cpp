@@ -313,6 +313,7 @@ int main(int argc, char **argv)
         return 1;
     pmd85session_set_int(g_s, "enable_audio", 0);
     pmd85session_set_int(g_s, "enable_gamepad", 0);
+    pmd85session_set_int(g_s, "joystick", 1);   /* the 4004/482 (off on a fresh install) */
     pmd85session_start_opts opts;
     pmd85session_default_opts(g_s, &opts);
     opts.enable_fujinet = 0;

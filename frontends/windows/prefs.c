@@ -303,7 +303,7 @@ static void audio_page(Builder *b)
     level(b, IDC_BEEPER, "Beeper", pmd85session_beeper_level(s));
     note(b, "The speaker, and the tape", LABEL_W);
     group(b, "MIF 85", NULL);
-    check(b, IDC_MIF, "MIF 85 music interface", "SAA1099 sound on ports ECh-EFh (the machine restarts)", mif);
+    check(b, IDC_MIF, "MIF 85 music interface", "SAA1099 sound on ports ECh-EFh", mif);
     EnableWindow(level(b, IDC_MIFLEVEL, "MIF 85", pmd85session_mif85_level(s)), mif);
 }
 
@@ -375,8 +375,8 @@ static void input_page(Builder *b)
                "Each gamepad drives a 4004/482 joystick: the D-pad steers; A, B, the shoulders and the triggers "
                "fire. Joystick 1 is GPIO port A (not while the PMD 32 is connected), joystick 2 port B. A gamepad "
                "plugged in takes the first free joystick; Drives puts it on one for good.");
-    check(b, IDC_JOY, "Joystick 4004/482", "The interface on the GPIO ports (the machine restarts)",
-          pmd85session_get_int(s, "joystick", 1));
+    check(b, IDC_JOY, "Joystick 4004/482", "The interface on the GPIO ports",
+          pmd85session_get_int(s, "joystick", 0));
     combo(b, IDC_PAD_LIST, "Gamepad", NULL, NULL, 0, -1);
     combo(b, IDC_PAD_PLAYS, "Drives", NULL, choices, 3, 0);
     check(b, IDC_ANALOG, "Left stick steers", "The analog stick works as the joystick too, besides the D-pad",
@@ -385,7 +385,7 @@ static void input_page(Builder *b)
     group_info(b, "Mouse 602", "The pointer over the PMD's screen moves the mouse.",
                "The pointer over the PMD's screen moves the mouse and its buttons are the mouse's (the middle one "
                "presses both). PMD 85-1, -2, -2A, -3 and Consul 2717.");
-    check(b, IDC_MOUSE, "Mouse 602", "On port 8Ch (the machine restarts)", pmd85session_get_int(s, "mouse602", 0));
+    check(b, IDC_MOUSE, "Mouse 602", "On port 8Ch", pmd85session_get_int(s, "mouse602", 0));
     check(b, IDC_HIDEPTR, "Hide the pointer over the screen", "PMD software draws its own",
           pmd85session_get_int(s, "mouse_hide_pointer", 1));
 }
@@ -537,9 +537,8 @@ static void changed(HWND page, int id, int code)
         break;
     case IDC_ZY:
     case IDC_NUMPAD:
-        /* read when the machine is built: stored, and a cold restart */
-        pmd85session_set_int(s, id == IDC_ZY ? "exchange_zy" : "numpad", on);
-        pmd85session_hard_reset(s);
+        /* on the running PMD at once, no restart */
+        pmd85session_set_keyboard_option(s, id == IDC_ZY ? "exchange_zy" : "numpad", on);
         break;
     case IDC_JOY:
     case IDC_MOUSE:

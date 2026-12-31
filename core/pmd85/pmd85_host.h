@@ -153,6 +153,10 @@ const char *pmd85host_last_error(void);
  * cold-boots it (a model or peripheral change, or a "hard reset"). */
 void pmd85host_core_reset(void);
 void pmd85host_core_reconfigure(const pmd85host_config *cfg);
+/* Any thread; cfg's MIF 85, Mouse 602, PMD 32 and joystick ports plugged in
+ * or out at the next frame, the machine running on (no reset, memory kept).
+ * The rest of cfg is not looked at. */
+void pmd85host_set_peripherals(const pmd85host_config *cfg);
 /* Any thread; the signal (PMD85_SIGNAL_*) and monitor (PMD85_MONITOR_*)
  * change how frames are rendered and nothing else, so they apply without
  * touching the machine. */
@@ -160,6 +164,10 @@ void pmd85host_set_video(int signal, int monitor);
 /* Any thread; the beeper's and the MIF 85's levels (percent, 0..400), from
  * the next frame. */
 void pmd85host_set_audio_levels(int beeper, int mif85);
+/* Any thread; swap Z and Y, and the numeric keypad, from the next frame. The
+ * SystemPIO reads them at each keyboard scan, so no restart (as in
+ * GPMD85Emulator's own settings, PS_CONTROLS). */
+void pmd85host_set_keyboard(int exchange_zy, int numpad);
 
 /* --- audio ------------------------------------------------------------------
  * Interleaved stereo S16 at 44100 Hz, 882 frames per emulated frame. fill
