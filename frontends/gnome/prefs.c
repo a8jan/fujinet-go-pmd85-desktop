@@ -560,7 +560,7 @@ static AdwPreferencesPage *fujinet_page(PrefsState *st)
     g_autofree char *desc = NULL;
 
     adw_preferences_page_set_title(page, "FujiNet");
-    adw_preferences_page_set_icon_name(page, "network-workgroup-symbolic");
+    adw_preferences_page_set_icon_name(page, "network-wireless-symbolic");
 
     desc = g_strdup_printf("The PMD talks DriveWire to FujiNet through a "
                            "Becker port, now %s. These apply when this "

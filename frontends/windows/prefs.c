@@ -738,6 +738,10 @@ void pmd_prefs_show(HWND owner, pmd85session *session)
         if (b.y + margin > tallest)
             tallest = b.y + margin;
     }
+    /* the tabs under the pages: created first, they were on top, and their
+     * (themed, greyer) body painted over each page's background wherever
+     * no control covered it -- the controls stood out as white strips */
+    SetWindowPos(g_tabs, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     refresh_module();
     fill_pads();
     refresh_web();
